@@ -1,5 +1,6 @@
 import { CheckCircle2, Clock3, RotateCcw, Trash2 } from 'lucide-react'
 import { timeAgo } from '../format'
+import { PageGlyph } from './PageGlyph'
 import { TimeSpentPicker } from './TimeSpentPicker'
 import type { Task, TaskList } from '../types'
 
@@ -42,7 +43,7 @@ export function Completed({ tasks, lists, onOpen, onReopen, onDelete, onSetTimeS
                   onClick={() => onOpen(task.id)}
                   onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(task.id) } }}
                 >
-                  <span className="archive-title is-done">{task.title}</span>
+                  <span className="archive-title is-done">{task.isPage && <PageGlyph done />}{task.title}</span>
                   <span className="task-meta">
                     <span className="task-list-label">{lists.find((list) => list.id === task.listId)?.name ?? 'No list'}</span>
                     <span><Clock3 size={12} />{timeAgo(task.completedAt, 'Completed')}</span>

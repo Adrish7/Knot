@@ -2,12 +2,14 @@ import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Plus
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { compareByDue, sortFocusDay } from '../data'
 import { dateKey, dayKeyOf, formatDayKey, formatDue, isForToday, isOverdue, todayDate, todayKey } from '../format'
+import { pageProgress, subtasksOf } from '../page'
+import { PageGlyph } from './PageGlyph'
 import { useTags } from './Tags'
 import { TimeSpentPicker } from './TimeSpentPicker'
 import { isBreakTask } from '../tags'
 import { daySeconds, formatSpent, hasTime, isRunning, trackDays } from '../time'
 import { useNow } from '../useNow'
-import type { FocusStatus, Task, TaskList, TimeTrack } from '../types'
+import type { FocusStatus, Subtask, Task, TaskList, TimeTrack } from '../types'
 
 interface CalendarPageProps {
   tasks: Task[]
@@ -21,6 +23,8 @@ interface CalendarPageProps {
   onCopyTasks: (taskIds: string[], day: string, beforeTaskId: string | null) => void
   onRemoveFocusDate: (taskId: string, day: string) => void
   onSetFocusStatus: (taskId: string, day: string, status: FocusStatus | null) => void
+  onToggleSubtask: (taskId: string, subtaskId: string) => void
+  onSetSubtaskDate: (taskId: string, subtaskId: string, day: string | null) => void
   onAddTaskOnDay: (day: string, title: string) => void
   onAddTask: (title: string, listId?: string, extras?: Partial<Task>) => void
 }
@@ -34,6 +38,7 @@ interface DragItem {
 
 interface DragInfo {
   items: DragItem[] // the chip grabbed, or every selected chip when it was one of them
+  subtask?: { taskId: string; subtaskId: string; fromDay: string } // a subtask's chip, dragged on its own (no items)
 }
 
 interface DropHint {
@@ -82,7 +87,7 @@ function monthGridDays(monthDate: Date) {
   return Array.from({ length: Math.ceil(span / 7) * 7 }, (_, index) => addDays(start, index))
 }
 
-export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask, onSetTimeSpent, onStopwatch, onPlaceTasks, onCopyTasks, onRemoveFocusDate, onSetFocusStatus, onAddTaskOnDay, onAddTask }: CalendarPageProps) {
+export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask, onSetTimeSpent, onStopwatch, onPlaceTasks, onCopyTasks, onRemoveFocusDate, onSetFocusStatus, onToggleSubtask, onSetSubtaskDate, onAddTaskOnDay, onAddTask }: CalendarPageProps) {
   const [view, setView] = useState<CalView>('month')
   const [cursor, setCursor] = useState(() => todayDate())
   const [drag, setDrag] = useState<DragInfo | null>(null)
@@ -163,11 +168,11 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
   }, [])
 
   const byDay = useMemo(() => {
-    const map = new Map<string, { focus: Task[]; due: Task[] }>()
+    const map = new Map<string, { focus: Task[]; due: Task[]; subtasks: { task: Task; subtask: Subtask }[] }>()
     const entry = (key: string) => {
       let value = map.get(key)
       if (!value) {
-        value = { focus: [], due: [] }
+        value = { focus: [], due: [], subtasks: [] }
         map.set(key, value)
       }
       return value
@@ -177,6 +182,10 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
       if (task.dueAt && !task.completed) {
         const key = dayKeyOf(new Date(task.dueAt))
         if (!task.focusDates.includes(key)) entry(key).due.push(task)
+      }
+      // Subtasks with a day of their own. A finished task's unticked ones have nothing left to say.
+      for (const subtask of subtasksOf(task)) {
+        if (subtask.date && (subtask.completed || !task.completed)) entry(subtask.date).subtasks.push({ task, subtask })
       }
     }
     for (const [key, value] of map) value.focus = sortFocusDay(value.focus, key)
@@ -210,8 +219,9 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
   }
 
   useLayoutEffect(() => {
-    if (view === 'year') scrollToMonth(cursor, false)
-    // Runs on view change only: while in year view, scrolling itself moves the cursor.
+    // Runs on view change only: while in year view, scrolling itself moves the cursor. Coming back
+    // from a page runs it again, with the year still scrolled where it was.
+    if (view === 'year' && !yearRef.current?.scrollTop) scrollToMonth(cursor, false)
   }, [view])
 
   const onYearScroll = () => {
@@ -307,6 +317,11 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
   const dragOverDay = (event: React.DragEvent, day: string) => {
     if (!drag) return
     event.preventDefault()
+    if (drag.subtask) {
+      event.dataTransfer.dropEffect = 'move'
+      setDropHint((current) => current?.target === day ? current : { target: day, beforeTaskId: null, copying: false })
+      return
+    }
     const copying = event.altKey
     event.dataTransfer.dropEffect = copying || drag.items.every((item) => !item.fromDay) ? 'copy' : 'move'
     const beforeTaskId = findBeforeTask(event.currentTarget as HTMLElement, event.clientY, copying ? new Set() : dragIds)
@@ -323,6 +338,11 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
   const dropOnDay = (event: React.DragEvent, day: string) => {
     event.preventDefault()
     if (!drag) return
+    if (drag.subtask) {
+      onSetSubtaskDate(drag.subtask.taskId, drag.subtask.subtaskId, day)
+      endDrag()
+      return
+    }
     // ⌥ makes new, separate tasks; a plain drop moves the originals.
     const copying = event.altKey
     const beforeTaskId = findBeforeTask(event.currentTarget as HTMLElement, event.clientY, copying ? new Set() : dragIds)
@@ -379,7 +399,7 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
         if (event.key === 'Escape') { event.preventDefault(); setRenaming(null) }
       }}
     />
-  ) : <span className={className}>{task.title}</span>
+  ) : <span className={className}>{task.isPage && !slot.startsWith('tray:') && <PageGlyph progress={pageProgress(task).ratio} done={task.completed} />}{task.title}</span>
 
   const renderChip =(task: Task, day: string, kind: 'focus' | 'due', dropEdge: 'before' | 'after' | null) => {
     const list = task.listId ? listById.get(task.listId) : undefined
@@ -441,6 +461,55 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
     )
   }
 
+  // A subtask on its own day: a checkbox in place of the dot, and the task it belongs to in the
+  // tooltip (and beside it in day view). It ticks here, drags to another day, and opens its task.
+  const renderSubtaskChip = (task: Task, subtask: Subtask, day: string) => {
+    const list = task.listId ? listById.get(task.listId) : undefined
+    const late = !subtask.completed && day < today
+    return (
+      <div
+        key={subtask.id}
+        className={`cal-chip is-subtask ${subtask.completed ? 'is-done' : ''} ${late ? 'is-day-missed' : ''} ${drag?.subtask?.subtaskId === subtask.id ? 'is-dragging' : ''}`}
+        style={{ '--chip-color': list?.color ?? 'var(--accent)' } as React.CSSProperties}
+        role="button"
+        tabIndex={0}
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', subtask.text)
+          setSelection([])
+          setDrag({ items: [], subtask: { taskId: task.id, subtaskId: subtask.id, fromDay: day } })
+        }}
+        onDragEnd={endDrag}
+        onClick={(event) => {
+          // Not part of a Shift-click selection, and nothing to rename, so a double-click opens it too.
+          if (event.shiftKey || event.detail > 1) return
+          clickTask(event, task.id)
+        }}
+        onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpenTask(task.id) } }}
+        title={`${subtask.text}, on ${task.title}`}
+      >
+        <button
+          className="cal-chip-state"
+          onClick={(event) => { event.stopPropagation(); onToggleSubtask(task.id, subtask.id) }}
+          aria-pressed={subtask.completed}
+          aria-label={subtask.completed ? `Mark ${subtask.text} incomplete` : `Complete ${subtask.text}`}
+          title={subtask.completed ? 'Mark incomplete' : 'Mark complete'}
+        >
+          {subtask.completed ? <Check size={10} strokeWidth={3} /> : <span className="cal-chip-box" />}
+        </button>
+        <span className="cal-chip-title">{subtask.text}</span>
+        <span className="cal-chip-parent">{task.title}</span>
+        <button
+          className="cal-chip-remove"
+          onClick={(event) => { event.stopPropagation(); onSetSubtaskDate(task.id, subtask.id, null) }}
+          aria-label={`Remove the date from ${subtask.text}`}
+          title="Remove the date"
+        ><X size={10} strokeWidth={2.5} /></button>
+      </div>
+    )
+  }
+
   const renderDayCell = (date: Date, options: { outside?: boolean; blank?: boolean; dayView?: boolean }) => {
     const key = dateKey(date)
     if (options.blank) return <div key={`blank-${key}`} className="cal-cell is-blank" />
@@ -451,13 +520,13 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
       ...(cell?.due ?? []).map((task) => ({ task, kind: 'due' as const })),
     ]
     const hint = dropHint?.target === key ? dropHint : null
-    const reordering = Boolean(hint && !hint.copying && drag?.items.every((item) => item.fromDay === key))
+    const reordering = Boolean(hint && !hint.copying && (drag?.subtask ? drag.subtask.fromDay === key : drag?.items.every((item) => item.fromDay === key)))
     const time = timeByDay.get(key)
     // Which edge of a planned chip the guide line sits on: above the chip the drop lands before,
     // or below the last chip (other than the ones being moved) when it lands at the end.
     const lastOther = hint && hint.beforeTaskId === null ? focus.findLast((task) => hint.copying || !dragIds.has(task.id)) : undefined
     const edgeFor = (task: Task, kind: 'focus' | 'due') => {
-      if (!hint || kind !== 'focus') return null
+      if (!hint || kind !== 'focus' || drag?.subtask) return null
       if (hint.beforeTaskId === task.id) return 'before' as const
       if (lastOther?.id === task.id) return 'after' as const
       return null
@@ -484,7 +553,8 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
         </div>
         <div className="cal-chip-stack">
           {chips.map(({ task, kind }) => renderChip(task, key, kind, edgeFor(task, kind)))}
-          {options.dayView && chips.length === 0 && quickAddDay !== key && (
+          {(cell?.subtasks ?? []).map(({ task, subtask }) => renderSubtaskChip(task, subtask, key))}
+          {options.dayView && chips.length === 0 && !cell?.subtasks.length && quickAddDay !== key && (
             <div className="cal-day-empty">Nothing planned. Drag a task here, or press the plus to add one.</div>
           )}
           {quickAddDay === key && (
@@ -521,7 +591,7 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
                   title={`Open ${task.title}`}
                 >
                   <span className="cal-chip-dot" style={{ '--chip-color': list?.color ?? 'var(--accent)' } as React.CSSProperties} />
-                  <span className="cal-day-time-title">{task.title}</span>
+                  <span className="cal-day-time-title">{task.isPage && <PageGlyph progress={pageProgress(task).ratio} done={task.completed} />}{task.title}</span>
                   {isBreak && <span className="cal-day-time-break">Break</span>}
                   <span className="cal-day-time-value">{formatSpent(seconds)}</span>
                 </button>
@@ -595,7 +665,7 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
         style={trayListColor ? { '--list-accent': trayListColor } as React.CSSProperties : undefined}
         aria-label="Tasks"
         onDragOver={(event) => {
-          if (!drag?.items.some((item) => item.fromDay)) return
+          if (!drag?.subtask && !drag?.items.some((item) => item.fromDay)) return
           event.preventDefault()
           event.dataTransfer.dropEffect = 'move'
           setDropHint((current) => current?.target === 'tray' ? current : { target: 'tray', beforeTaskId: null, copying: false })
@@ -603,6 +673,7 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
         onDragLeave={() => setDropHint((current) => current?.target === 'tray' ? null : current)}
         onDrop={(event) => {
           event.preventDefault()
+          if (drag?.subtask) onSetSubtaskDate(drag.subtask.taskId, drag.subtask.subtaskId, null)
           for (const item of drag?.items ?? []) if (item.fromDay) onRemoveFocusDate(item.taskId, item.fromDay)
           setSelection([])
           endDrag()
@@ -642,7 +713,9 @@ export function CalendarPage({ tasks, lists, stopwatch, onOpenTask, onRenameTask
                 onDoubleClick={(event) => beginRename(event, task, slot)}
                 onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpenTask(task.id) } }}
               >
-                <span className="cal-chip-dot" style={{ '--chip-color': list?.color ?? 'var(--accent)' } as React.CSSProperties} />
+                {task.isPage
+                  ? <span className="cal-tray-page" style={{ '--page-color': list?.color } as React.CSSProperties}><PageGlyph progress={pageProgress(task).ratio} /></span>
+                  : <span className="cal-chip-dot" style={{ '--chip-color': list?.color ?? 'var(--accent)' } as React.CSSProperties} />}
                 <div className="cal-tray-item-body">
                   {renderTitle(task, slot, 'cal-tray-title', 'cal-quick cal-tray-input')}
                   {(task.dueAt || nextFocus || hasTime(task.time)) && (

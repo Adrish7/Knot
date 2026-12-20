@@ -57,9 +57,11 @@ export function isToday(iso: string | null) {
   return Boolean(iso) && dayKeyOf(new Date(iso as string)) === todayKey()
 }
 
-// A task belongs on the Today page when it is due today or planned onto today.
+// A task belongs on the Today page when it is due today, planned onto today, or has a subtask with
+// today's date (ticked or not, so ticking it on the Today page doesn't whisk the task away).
 export function isForToday(task: Task) {
-  return isToday(task.dueAt) || task.focusDates.includes(todayKey())
+  const today = todayKey()
+  return isToday(task.dueAt) || task.focusDates.includes(today) || task.page.some((line) => line.kind === 'subtask' && line.date === today && line.text.trim() !== '')
 }
 
 export function isOverdue(task: Task) {

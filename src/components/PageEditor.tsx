@@ -1,6 +1,7 @@
 import { Check, GripVertical, X } from 'lucide-react'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { subtaskLine, textLine } from '../page'
+import { DayPicker } from './DateTimePicker'
 import type { PageLine } from '../types'
 
 // The editor for a task's page: a note written line by line, where any line can be a subtask.
@@ -223,13 +224,17 @@ export function PageEditor({ lines, onChange, variant, placeholder, hint, label,
     const text = textOf(line)
     const caret = currentCaret()
     const offset = caret?.id === line.id ? caret.offset : text.length
-    const next: PageLine = line.kind === 'subtask' ? { id: line.id, kind: 'text', text } : { id: line.id, kind: 'subtask', text, completed: false }
+    const next: PageLine = line.kind === 'subtask' ? { id: line.id, kind: 'text', text } : { id: line.id, kind: 'subtask', text, completed: false, date: null }
     commit(replaceAt(index, next), { id: line.id, offset })
   }
 
   // Ticking leaves the caret where it is (the checkbox never takes focus from the line being written).
   const toggleDone = (id: string) => {
     commit(view.map((line) => line.id === id && line.kind === 'subtask' ? { ...line, completed: !line.completed } : line), null)
+  }
+
+  const setDate = (id: string, date: string | null) => {
+    commit(view.map((line) => line.id === id && line.kind === 'subtask' ? { ...line, date } : line), null)
   }
 
   const removeLine = (id: string) => {
@@ -241,7 +246,7 @@ export function PageEditor({ lines, onChange, variant, placeholder, hint, label,
   const addSubtask = () => {
     const last = view[view.length - 1]
     if (last.kind === 'text' && textOf(last) === '') {
-      commit(replaceAt(view.length - 1, { id: last.id, kind: 'subtask', text: '', completed: false }), { id: last.id, offset: 0 })
+      commit(replaceAt(view.length - 1, { id: last.id, kind: 'subtask', text: '', completed: false, date: null }), { id: last.id, offset: 0 })
       return
     }
     const fresh = subtaskLine()
@@ -292,7 +297,7 @@ export function PageEditor({ lines, onChange, variant, placeholder, hint, label,
     if (line.kind === 'text') {
       const match = CHECKLIST_PREFIX.exec(text)
       if (match && selectionIn(element)?.start === match[0].length) {
-        commit(replaceAt(index, { id, kind: 'subtask', text: text.slice(match[0].length), completed: match[1].toLowerCase() === 'x' }), { id, offset: 0 }, 'edit', before)
+        commit(replaceAt(index, { id, kind: 'subtask', text: text.slice(match[0].length), completed: match[1].toLowerCase() === 'x', date: null }), { id, offset: 0 }, 'edit', before)
         return
       }
     }
@@ -326,6 +331,7 @@ export function PageEditor({ lines, onChange, variant, placeholder, hint, label,
       return
     }
     if (key === 'Escape') {
+      if (rootRef.current?.querySelector('.line-date.is-open')) return // the date picker closes first
       event.preventDefault()
       event.stopPropagation()
       element.blur()
@@ -427,7 +433,7 @@ export function PageEditor({ lines, onChange, variant, placeholder, hint, label,
     })
     const [first, ...rest] = rows
     const current: PageLine = first.subtask && before === '' && line.kind === 'text'
-      ? { id, kind: 'subtask', text: first.text, completed: first.completed }
+      ? { id, kind: 'subtask', text: first.text, completed: first.completed, date: null }
       : { ...line, text: before + first.text }
     const added = rest.map((row) => row.subtask ? subtaskLine(row.text, row.completed) : textLine(row.text))
     const last = added[added.length - 1]
@@ -579,6 +585,7 @@ export function PageEditor({ lines, onChange, variant, placeholder, hint, label,
     caretAtPoint(element, event.clientX, event.clientY, readText(element).length)
   }
 
+  const noun = variant === 'page' ? 'task' : 'subtask' // a page's checkbox lines are its tasks
   const isEmpty = view.length === 1 && view[0].kind === 'text' && view[0].text === ''
 
   return (
@@ -612,7 +619,7 @@ export function PageEditor({ lines, onChange, variant, placeholder, hint, label,
                 type="button"
                 className="page-check"
                 aria-pressed={done}
-                aria-label={done ? `Mark ${line.text || 'subtask'} incomplete` : `Complete ${line.text || 'subtask'}`}
+                aria-label={done ? `Mark ${line.text || noun} incomplete` : `Complete ${line.text || noun}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => toggleDone(line.id)}
               >
@@ -623,13 +630,14 @@ export function PageEditor({ lines, onChange, variant, placeholder, hint, label,
               <LineText
                 id={line.id}
                 text={line.text}
-                label={line.kind === 'subtask' ? 'Subtask' : 'Note'}
+                label={line.kind === 'subtask' ? (variant === 'page' ? 'Task' : 'Subtask') : 'Note'}
                 register={(element) => { if (element) nodes.current.set(line.id, element); else nodes.current.delete(line.id) }}
               />
               {shownPlaceholder && <span className="page-line-placeholder" aria-hidden="true">{shownPlaceholder}</span>}
             </div>
+            {line.kind === 'subtask' && <DayPicker value={line.date} done={line.completed} label={line.text || noun} onChange={(date) => setDate(line.id, date)} />}
             {line.kind === 'subtask' && (
-              <button type="button" className="page-line-remove" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => removeLine(line.id)} aria-label={`Delete ${line.text || 'subtask'}`} title="Delete subtask">
+              <button type="button" className="page-line-remove" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => removeLine(line.id)} aria-label={`Delete ${line.text || noun}`} title={`Delete ${noun}`}>
                 <X size={13} />
               </button>
             )}

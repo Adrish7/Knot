@@ -46,7 +46,9 @@ Your tasks are kept either way. They live in your Application Support folder, no
 
 - Lists with a colour each, and an All tasks board showing every list side by side
 - Today, Calendar, Starred, Completed, and Recently deleted views
-- A page for every task, written like a note: text and subtasks line by line, in the task's panel or opened as a full page. Type `[]` and a space (or press `⇧⌘L`) to make a line a subtask, and drag any line by the grip at its left to move it. The subtasks show under the task in every list, and the notes stay on the page
+- Notes and subtasks on every task, written together like a note. Type `[]` and a space (or press `⇧⌘L`) to make a line a subtask, and drag any line by the grip at its left to move it. The subtasks show under the task in every list, and the notes stay in its details
+- Pages, for a task that is really a list of tasks. Hover it and click the sheet button, or press `⇧Return` in quick add. A page shows how much of it is done, opens in one click, and sits under its list in the sidebar
+- A date for any subtask: it puts the task on Today, and shows in the calendar where you can tick it or drag it to another day
 - Due date and time, reminders, recurrence, and time spent
 - A stopwatch for any task, plus an open stopwatch, with a day timeline of your sessions and per-day totals in the calendar
 - A full-screen stopwatch that shows only the timer, filling the screen: click **Full screen** on the Stopwatch page or press F. Space starts and pauses, Esc leaves

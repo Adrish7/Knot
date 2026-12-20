@@ -1,8 +1,9 @@
-import { Calendar, Check, ChevronLeft, ListChecks, ListTree, PanelRightOpen, Plus } from 'lucide-react'
+import { Calendar, Check, ChevronLeft, ListChecks, PanelRightOpen, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { formatDue, isOverdue } from '../format'
-import { completedSubtasks, subtasksOf } from '../page'
+import { pageProgress } from '../page'
 import { PageEditor, type PageEditorHandle } from './PageEditor'
+import { PageGlyph } from './PageGlyph'
 import { TagChips } from './Tags'
 import type { PageLine, Task, TaskList } from '../types'
 
@@ -16,30 +17,34 @@ interface TaskPageProps {
   onComplete: (completed: boolean) => void
 }
 
-// A task as a page: its title, then its notes and subtasks written together like a note. Opened
-// from the task's panel (or the page mark on its row); it takes the place of the view, which
-// Back returns to. The subtasks written here are the ones under the task in every list.
+// A task the user has made into a page: its title, how far along it is, then its tasks and notes
+// written together like a note. It takes the place of the view it was opened from, which Back
+// returns to. What is a subtask anywhere else is simply a task here: the page is what holds them.
 export function TaskPage({ task, lists, backLabel, onBack, onDetails, onUpdate, onComplete }: TaskPageProps) {
   const editor = useRef<PageEditorHandle>(null)
   const titleRef = useRef<HTMLTextAreaElement>(null)
   const sheetRef = useRef<HTMLElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
   const [activeKind, setActiveKind] = useState<PageLine['kind'] | null>(null)
   const list = lists.find((item) => item.id === task.listId)
   const accent = list ? { className: 'is-accented', style: { '--list-accent': list.color } as React.CSSProperties } : { className: '', style: undefined }
-  const subtaskCount = subtasksOf(task).length
+  const { total, done, ratio } = pageProgress(task)
+  const allDone = total > 0 && done === total
 
   // Leaving the page (Back, Escape, another view) skips the title's blur, so a title left empty is
   // filled in when the page lets go of the task.
   const latest = useRef({ title: task.title, onUpdate })
   useEffect(() => { latest.current = { title: task.title, onUpdate } })
   useEffect(() => () => {
-    if (!latest.current.title.trim()) latest.current.onUpdate({ title: 'Untitled task' })
+    if (!latest.current.title.trim()) latest.current.onUpdate({ title: 'Untitled page' })
   }, [task.id])
 
-  // A page with nothing on it yet opens ready to write in.
+  // A page with nothing on it yet opens ready to write in. Otherwise the page itself takes focus, so
+  // the keyboard scrolls it and Tab goes on into it.
   useEffect(() => {
     if (task.page.every((line) => line.text === '')) editor.current?.focusStart()
-    // Only when a task's page opens.
+    else mainRef.current?.focus({ preventScroll: true })
+    // Only when a page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.id])
 
@@ -56,9 +61,18 @@ export function TaskPage({ task, lists, backLabel, onBack, onDetails, onUpdate, 
             aria-pressed={activeKind === 'subtask'}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => editor.current?.toggleSubtask()}
-            title="Make the line a subtask, or add one at the end (⇧⌘L)"
+            title="Make the line a task, or add one at the end (⇧⌘L)"
           >
-            <ListChecks size={14} /><span>Subtask</span>
+            <ListChecks size={14} /><span>Task</span>
+          </button>
+          <button
+            type="button"
+            className={`topbar-button ${task.completed || allDone ? 'is-on' : ''}`}
+            aria-pressed={task.completed}
+            onClick={() => onComplete(!task.completed)}
+            title={task.completed ? 'Reopen this page' : 'Complete this page and move it to Completed'}
+          >
+            <Check size={14} /><span>{task.completed ? 'Completed' : 'Complete'}</span>
           </button>
           <button type="button" className="topbar-button" onClick={onDetails} title="List, dates, tags and time">
             <PanelRightOpen size={14} /><span>Details</span>
@@ -67,6 +81,8 @@ export function TaskPage({ task, lists, backLabel, onBack, onDetails, onUpdate, 
       </header>
 
       <main
+        ref={mainRef}
+        tabIndex={-1}
         className={`content-area focus-scroll task-page ${accent.className}`}
         style={accent.style}
         onMouseDown={(event) => {
@@ -78,24 +94,16 @@ export function TaskPage({ task, lists, backLabel, onBack, onDetails, onUpdate, 
       >
         <article className="task-page-sheet" ref={sheetRef}>
           <div className="task-page-head">
-            <button
-              type="button"
-              className={`task-page-check ${task.completed ? 'is-done' : ''}`}
-              onClick={() => onComplete(!task.completed)}
-              aria-label={task.completed ? 'Mark incomplete' : 'Mark complete'}
-              title={task.completed ? 'Mark incomplete' : 'Mark complete'}
-            >
-              <span>{task.completed && <Check size={14} strokeWidth={3} />}</span>
-            </button>
+            <PageGlyph progress={ratio} done={task.completed} />
             <textarea
               ref={titleRef}
               className={`task-page-title ${task.completed ? 'is-done' : ''}`}
               value={task.title}
               rows={1}
               maxLength={500}
-              aria-label="Task title"
+              aria-label="Page title"
               onChange={(event) => onUpdate({ title: event.target.value })}
-              onBlur={(event) => onUpdate({ title: event.currentTarget.value.trim() || 'Untitled task' })}
+              onBlur={(event) => onUpdate({ title: event.currentTarget.value.trim() || 'Untitled page' })}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault()
@@ -111,8 +119,11 @@ export function TaskPage({ task, lists, backLabel, onBack, onDetails, onUpdate, 
           <div className="task-meta task-page-meta">
             <span className="task-page-list">{list ? <><i style={{ background: list.color }} />{list.name}</> : 'Calendar only'}</span>
             {task.dueAt && <span className={isOverdue(task) ? 'overdue' : ''}><Calendar size={12} />{formatDue(task.dueAt)}</span>}
-            {subtaskCount > 0 && <span title="Subtasks done"><ListTree size={12} />{completedSubtasks(task)}/{subtaskCount}</span>}
             <TagChips tagIds={task.tagIds} />
+          </div>
+          <div className={`task-page-progress ${total === 0 ? 'is-empty' : ''}`}>
+            <span className="task-page-bar-track" role="progressbar" aria-label="Tasks done" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}><i style={{ transform: `scaleX(${ratio})` }} /></span>
+            <span>{total === 0 ? 'No tasks yet' : `${done} of ${total} done`}</span>
           </div>
 
           <PageEditor
@@ -120,9 +131,9 @@ export function TaskPage({ task, lists, backLabel, onBack, onDetails, onUpdate, 
             variant="page"
             lines={task.page}
             onChange={(page) => onUpdate({ page })}
-            placeholder="Add notes…"
-            hint="Type [] and a space for a subtask"
-            label="Notes and subtasks"
+            placeholder="Write something, or type [] and a space for a task"
+            hint="Type [] and a space for a task"
+            label="Tasks and notes"
             onActiveKind={setActiveKind}
             onLeaveTop={() => {
               const title = titleRef.current
@@ -132,7 +143,7 @@ export function TaskPage({ task, lists, backLabel, onBack, onDetails, onUpdate, 
             }}
           />
           <button type="button" className="page-add-subtask" onClick={() => editor.current?.addSubtask()}>
-            <Plus size={15} />Add subtask
+            <Plus size={15} />Add task
           </button>
         </article>
       </main>

@@ -76,7 +76,7 @@ export function TimeSpentPicker({ track, onChange, onStopwatch, variant, taskTit
     setMinutes(total % 60)
   }
 
-  const { fieldRef, popoverRef, coords } = usePopover(open, (reason) => (reason === 'escape' ? setOpen(false) : commit()), undefined, variant === 'icon' || variant === 'chip' ? 'end' : 'start')
+  const { fieldRef, popoverRef, coords } = usePopover(open, (reason) => (reason === 'outside' ? commit() : setOpen(false)), undefined, variant === 'icon' || variant === 'chip' ? 'end' : 'start')
 
   const label = hasValue ? (running ? formatClock(seconds) : formatSpent(seconds)) : null
   const hint = running ? `Stopwatch running: ${label}` : label ? `Time spent: ${label}` : 'Log time spent'

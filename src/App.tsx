@@ -1,5 +1,5 @@
 import { CalendarDays, CheckCircle2, CircleHelp, FolderOpen, Inbox, Maximize2, MoonStar, Pencil, Search, Star, Sun, Timer, Trash2 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Board } from './components/Board'
 import { CalendarPage } from './components/CalendarPage'
 import { Completed } from './components/Completed'
@@ -18,7 +18,7 @@ import { createSeedData, createTask, nextOccurrence, normalizeData, palette, sor
 import { dateKey, dayKeyOf, isForToday, parseDateKey, todayDate, todayKey } from './format'
 import { useActivity } from './activity'
 import { useNow } from './useNow'
-import { copyPage, pageText, toggleSubtaskIn } from './page'
+import { copyPage, pageText, samePage, setSubtaskDateIn, subtasksOf, toggleSubtaskIn } from './page'
 import { useUpdate } from './useUpdate'
 import { KEEPSAKES, SANCTUARY_TOUR, raisedMarks, sanctuaryStats } from './sanctuary'
 import { dayBalance, sortTags } from './tags'
@@ -97,12 +97,18 @@ function placeFocus(current: KnotData, taskId: string, day: string, fromDay: str
   }
 }
 
+// Calendar days from one date to a later one, whatever the clocks did in between.
+function daysBetween(from: Date, to: Date) {
+  return Math.round((parseDateKey(dateKey(to)).getTime() - parseDateKey(dateKey(from)).getTime()) / 86_400_000)
+}
+
 // The next occurrence of a repeating task that has just been completed, or null when it doesn't
 // repeat. Tasks with a due date repeat by due date (and reminder, kept the same distance before it);
-// tasks without one repeat by their latest planned day, or today. Occurrences already in the past
+// tasks without one repeat by their latest planned day, else their latest subtask's, or today. Occurrences already in the past
 // are skipped, so finishing an overdue task schedules the next one ahead. `at` is when it was
 // completed, so reopening later still finds the copy that completing made.
-function nextRepeat(source: Task, at = Date.now()): Pick<Task, 'dueAt' | 'reminderAt' | 'focusDates'> | null {
+// `shiftDays` is how far ahead the copy is, so the days of its subtasks move along with it.
+function nextRepeat(source: Task, at = Date.now()): Pick<Task, 'dueAt' | 'reminderAt' | 'focusDates'> & { shiftDays: number } | null {
   if (source.recurrence === 'none') return null
   if (source.dueAt) {
     let dueAt = nextOccurrence(source.dueAt, source.recurrence)
@@ -110,14 +116,15 @@ function nextRepeat(source: Task, at = Date.now()): Pick<Task, 'dueAt' | 'remind
     if (!dueAt) return null
     const reminderAt = source.reminderAt ? new Date(new Date(source.reminderAt).getTime() + new Date(dueAt).getTime() - new Date(source.dueAt).getTime()).toISOString() : null
     // A calendar-only task lives on its planned days, so the next one is planned for its due day.
-    return { dueAt, reminderAt, focusDates: source.listId === null ? [dateKey(new Date(dueAt))] : [] }
+    return { dueAt, reminderAt, focusDates: source.listId === null ? [dateKey(new Date(dueAt))] : [], shiftDays: daysBetween(new Date(source.dueAt), new Date(dueAt)) }
   }
   const atDay = dayKeyOf(new Date(at))
-  const anchor = parseDateKey([...source.focusDates].sort().pop() ?? atDay)
+  const latest = (days: string[]) => [...days].sort().pop()
+  const anchor = parseDateKey(latest(source.focusDates) ?? latest(subtasksOf(source).flatMap((subtask) => subtask.date ?? [])) ?? atDay)
   anchor.setHours(12)
   let next = nextOccurrence(anchor.toISOString(), source.recurrence)
   while (next && dateKey(new Date(next)) <= atDay) next = nextOccurrence(next, source.recurrence)
-  return next ? { dueAt: null, reminderAt: null, focusDates: [dateKey(new Date(next))] } : null
+  return next ? { dueAt: null, reminderAt: null, focusDates: [dateKey(new Date(next))], shiftDays: daysBetween(anchor, new Date(next)) } : null
 }
 
 // Whether a key press is going into a text field or a menu rather than to the app's shortcuts.
@@ -133,8 +140,8 @@ function App() {
   const unreadData = useRef<KnotData | null>(null)
   const [selectedView, setSelectedView] = useState<ViewId>('all')
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
-  // A task's page, open in place of the view. Opened from the task's panel, Back returns to the panel.
-  const [pageView, setPageView] = useState<{ taskId: string; fromPanel: boolean } | null>(null)
+  // A page, open in place of the view it was opened from; going to any other view leaves it.
+  const [pageView, setPageView] = useState<{ taskId: string; view: ViewId } | null>(null)
   // Which stopwatch the Stopwatch page shows: a task id, or null for the open stopwatch.
   const [stopwatchTarget, setStopwatchTarget] = useState<string | null>(null)
   const [quickAddListId, setQuickAddListId] = useState<string | null>(null)
@@ -147,6 +154,7 @@ function App() {
   // Bumped once a minute so day-relative views (Today, due labels) roll over when the day turns at 6 AM.
   const [clockTick, setClockTick] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
+  const heldView = useRef<{ view: ViewId | null; node: React.ReactNode }>({ view: null, node: null })
 
   const showToast = (message: string) => {
     setToast(message)
@@ -240,10 +248,10 @@ function App() {
   // The display stays awake while a running stopwatch is on screen, not once the window is hidden.
   const { hidden } = useActivity()
   useEffect(() => {
-    const awake = anyRunning && selectedView === 'stopwatch' && !hidden
+    const awake = anyRunning && selectedView === 'stopwatch' && !pageView && !hidden
     window.knot?.keepAwake?.(awake).catch(() => {})
     return () => { if (awake) window.knot?.keepAwake?.(false).catch(() => {}) }
-  }, [anyRunning, selectedView, hidden])
+  }, [anyRunning, selectedView, pageView, hidden])
 
   // The Sanctuary's figures follow the clock while a stopwatch runs (the lanterns fill as you work).
   // Turned off, nothing of it is worked out.
@@ -344,20 +352,50 @@ function App() {
 
   const sortedLists = useMemo(() => [...data.lists].sort((a, b) => a.sortOrder - b.sortOrder), [data.lists])
   const sortedTags = useMemo(() => sortTags(data.tags), [data.tags])
-  const selectedTask = data.tasks.find((task) => task.id === selectedTaskId) ?? null
-  const pageTask = pageView ? data.tasks.find((task) => task.id === pageView.taskId) ?? null : null
-  // A page whose task has gone (deleted, cleared) closes, so restoring the task doesn't reopen it.
+  const pageTask = pageView && pageView.view === selectedView ? data.tasks.find((task) => task.id === pageView.taskId && task.isPage) ?? null : null
+  // A page that has gone (deleted, turned back into a task, another view picked) closes for good,
+  // so restoring the task or coming back to the view doesn't reopen it.
   useEffect(() => { if (pageView && !pageTask) setPageView(null) }, [pageView, pageTask])
-  // Going to another view, or searching, leaves the page.
-  useEffect(() => { setPageView(null) }, [selectedView])
-  const openTaskPage = (taskId: string, fromPanel: boolean) => {
-    setPageView({ taskId, fromPanel })
+  // A page's details belong to the open page and go with it.
+  const pickedTask = data.tasks.find((task) => task.id === selectedTaskId) ?? null
+  const selectedTask = pickedTask?.isPage && pickedTask.id !== pageTask?.id ? null : pickedTask
+  useEffect(() => { if (pickedTask && !selectedTask) setSelectedTaskId(null) }, [pickedTask, selectedTask])
+  // A page opened from the keyboard hands focus back to the row it was opened from.
+  const openedFrom = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (pageTask) return
+    openedFrom.current?.focus({ preventScroll: true })
+    openedFrom.current = null
+  }, [pageTask === null])
+  const openTaskPage = (taskId: string, view: ViewId = selectedView) => {
+    const active = document.activeElement
+    openedFrom.current = active instanceof HTMLElement && active.matches('.task-body:focus-visible') ? active : null
+    setPageView({ taskId, view })
     setSelectedTaskId(null)
     setQuickAddListId(null)
   }
-  const closeTaskPage = () => {
-    if (pageView?.fromPanel) setSelectedTaskId(pageView.taskId)
+  const closeTaskPage = () => setPageView(null)
+  // What a click on a task does in every view: a page opens, anything else shows its details.
+  const openTask = (taskId: string) => {
+    if (data.tasks.find((task) => task.id === taskId)?.isPage) openTaskPage(taskId)
+    else setSelectedTaskId(taskId)
+  }
+  const makePage = (taskId: string) => {
+    updateTask(taskId, { isPage: true })
+    openTaskPage(taskId)
+  }
+  // Back to an ordinary task. Its notes and subtasks stay; the details carry on showing them.
+  const unmakePage = (taskId: string) => {
+    updateTask(taskId, { isPage: false })
     setPageView(null)
+    showToast('Turned back into a task')
+  }
+  // From the sidebar a page opens over its own list, so Back goes to the list it belongs to.
+  const openPageInList = (task: Task) => {
+    const view: ViewId = task.listId ? `list:${task.listId}` : selectedView
+    setSelectedView(view)
+    setQuery('')
+    openTaskPage(task.id, view)
   }
 
   const displayedTasks = useMemo(() => {
@@ -405,6 +443,8 @@ function App() {
     return { title: activeList?.name ?? 'List', icon: <ListRing color={activeList?.color ?? 'var(--accent)'} progress={listProgress(open, done)} />, color: activeList?.color, subline: openTasksLabel(open), mode: 'list' }
   }
   const page = describePage()
+  // What a task added on the current view needs to show up there.
+  const viewExtras: Partial<Task> = selectedView === 'today' ? { focusDates: [todayKey()] } : selectedView === 'starred' ? { starred: true } : {}
 
   const updatePreferences = (patch: Partial<KnotData['preferences']>) => setData((current) => ({ ...current, preferences: { ...current.preferences, ...patch } }))
 
@@ -422,11 +462,12 @@ function App() {
       ...current,
       tasks: [...current.tasks, { ...task, sortOrder: newTaskSortOrder(current.tasks, listId) }],
     }))
-    if (openDetails) {
+    if (task.isPage) openTaskPage(task.id)
+    else if (openDetails) {
       setSelectedTaskId(task.id)
       setQuickAddListId(null)
     }
-    showToast('Task added')
+    showToast(task.isPage ? 'Page added' : 'Task added')
   }
 
   // A calendar-only task exists only on its planned days, so losing the last one sends it to
@@ -600,6 +641,7 @@ function App() {
         ...createTask(source.listId, source.title, endSortOrder(next.tasks, source.listId)),
         tagIds: [...source.tagIds],
         page: copyPage(source.page, false),
+        isPage: source.isPage,
       }
       return placeFocus({ ...next, tasks: [...next.tasks, copy] }, copy.id, day, null, beforeTaskId)
     }, current))
@@ -699,6 +741,15 @@ function App() {
     }))
   }
 
+  const setSubtaskDate = (taskId: string, subtaskId: string, date: string | null) => {
+    setData((current) => ({
+      ...current,
+      tasks: current.tasks.map((task) => task.id === taskId
+        ? { ...task, page: setSubtaskDateIn(task.page, subtaskId, date) }
+        : task),
+    }))
+  }
+
   const completeTask = (taskId: string, completed: boolean) => {
     setData((current) => {
       const source = current.tasks.find((task) => task.id === taskId)
@@ -707,11 +758,11 @@ function App() {
       const repeat = nextRepeat(source, !completed && source.completedAt ? new Date(source.completedAt).getTime() : Date.now())
       const isNextCopy = (task: Task) => repeat !== null && task.id !== source.id && !task.completed && task.listId === source.listId && task.title === source.title && task.recurrence === source.recurrence && task.dueAt === repeat.dueAt && (repeat.dueAt !== null || task.focusDates.join() === repeat.focusDates.join())
       if (completed && !source.completed && repeat && !tasks.some(isNextCopy)) {
-        tasks.push({ ...source, ...repeat, id: uid('task'), focusStatus: {}, focusOrder: {}, starredOrder: null, stopwatchOrder: null, completed: false, completedAt: null, createdAt: new Date().toISOString(), sortOrder: endSortOrder(tasks, source.listId), page: copyPage(source.page, true), time: emptyTrack() })
+        tasks.push({ ...source, dueAt: repeat.dueAt, reminderAt: repeat.reminderAt, focusDates: repeat.focusDates, id: uid('task'), focusStatus: {}, focusOrder: {}, starredOrder: null, stopwatchOrder: null, completed: false, completedAt: null, createdAt: new Date().toISOString(), sortOrder: endSortOrder(tasks, source.listId), page: copyPage(source.page, true, repeat.shiftDays), time: emptyTrack() })
       }
       // Reopening takes back the copy completing made, as long as nothing has been done with it.
       if (!completed && source.completed && repeat) {
-        const untouched = (task: Task) => isNextCopy(task) && totalSeconds(task.time) === 0 && task.page.every((line) => line.kind !== 'subtask' || !line.completed) && task.createdAt >= (source.completedAt ?? '')
+        const untouched = (task: Task) => isNextCopy(task) && totalSeconds(task.time) === 0 && samePage(task.page, copyPage(source.page, true, repeat.shiftDays)) && task.createdAt >= (source.completedAt ?? '')
         tasks = tasks.filter((task) => !untouched(task))
       }
       return { ...current, tasks }
@@ -943,6 +994,98 @@ function App() {
 
   if (!hydrated) return <div className="splash"><img src="./icon.png" alt="" /><span>Loading Knot</span></div>
 
+  // While a page covers the view, the view is kept exactly as it was last drawn: nothing in it can be
+  // seen, and drawing a month of chips again for every letter typed on the page would slow the typing.
+  const viewNode = (
+    <TagsContext.Provider value={tagsApi}>
+      <Header
+        title={page.title}
+        subline={page.subline}
+        icon={page.icon}
+        color={page.color}
+        sortMode={data.preferences.sortMode}
+        showSort={page.mode !== 'smart' || selectedView === 'today' || selectedView === 'starred'}
+        onSort={(sortMode) => updatePreferences({ sortMode })}
+        onRenameTitle={!searching && activeList ? (name) => renameListById(activeList.id, name) : undefined}
+        aside={sanctuaryOpen ? <>
+          <button className="icon-button" onClick={openTour} title="What’s new" aria-label="What’s new"><CircleHelp size={16} /></button>
+        </> : selectedView === 'stopwatch' && !searching ? (
+          <button className="topbar-button" onClick={enterStopwatchFull} title="Show only the stopwatch, filling the screen (F)"><Maximize2 size={14} /><span>Full screen</span></button>
+        ) : undefined}
+      />
+      {selectedView === 'completed' ? <Completed tasks={completedTasks} lists={sortedLists} onOpen={openTask} onReopen={(taskId) => completeTask(taskId, false)} onDelete={deleteTask} onSetTimeSpent={adjustStopwatch} onStopwatch={openStopwatchFor} onClear={clearCompleted} />
+        : selectedView === 'trash' ? <Trash entries={data.trash} onRestore={restoreTask} onPurge={purgeTask} onEmpty={emptyTrash} />
+        : sanctuaryOpen && sanctuary ? <Suspense fallback={<div className="sanctuary-page" />}><SanctuaryPage stats={sanctuary} state={data.sanctuary} cinderAway={anyRunning} onBuy={buyKeepsake} poke={hearthPoke} /></Suspense>
+        : selectedView === 'stopwatch' && !searching ? <StopwatchPage
+          tasks={data.tasks}
+          lists={sortedLists}
+          open={data.stopwatch}
+          target={stopwatchTarget}
+          onTarget={setStopwatchTarget}
+          onStart={startStopwatch}
+          onPause={pauseStopwatch}
+          onReset={resetStopwatch}
+          onAdjust={adjustStopwatch}
+          onMoveOpenToTask={moveOpenToTask}
+          onOpenTask={openTask}
+          onAddTask={addStopwatchTask}
+          onSetTags={(taskId, tagIds) => updateTask(taskId, { tagIds })}
+          onSetDone={setDoneToday}
+          onReorder={reorderStopwatch}
+          buddies={sanctuaryOn}
+          fullScreen={stopwatchFull}
+          onExitFullScreen={exitStopwatchFull}
+        />
+        : selectedView === 'calendar' && !searching ? <CalendarPage
+          tasks={data.tasks}
+          lists={sortedLists}
+          stopwatch={data.stopwatch}
+          onOpenTask={openTask}
+          onRenameTask={(taskId, title) => updateTask(taskId, { title })}
+          onSetTimeSpent={adjustStopwatch}
+          onStopwatch={openStopwatchFor}
+          onPlaceTasks={placeTasks}
+          onCopyTasks={copyTasksToDay}
+          onRemoveFocusDate={removeFocusDate}
+          onSetFocusStatus={setFocusStatus}
+          onToggleSubtask={toggleSubtask}
+          onSetSubtaskDate={setSubtaskDate}
+          onAddTaskOnDay={addTaskOnDay}
+          onAddTask={(title, listId, extras) => { const target = listId ?? sortedLists[0]?.id; if (target) addTask(target, title, false, extras); else setCreateListOpen(true) }}
+        /> : <Board
+          mode={page.mode}
+          lists={sortedLists}
+          tasks={displayedTasks}
+          activeListId={activeListId}
+          doneCounts={doneCounts}
+          emptyIcon={page.icon}
+          sortMode={data.preferences.sortMode}
+          quickAddListId={quickAddListId}
+          quickAddEnabled={page.mode === 'list' || (!searching && (selectedView === 'today' || selectedView === 'starred'))}
+          onQuickAddList={setQuickAddListId}
+          onAddTask={(listId, title, openDetails) => addTask(listId, title, openDetails, viewExtras)}
+          onAddPage={(listId, title) => addTask(listId, title, false, { ...viewExtras, isPage: true })}
+          onOpenTask={openTask}
+          onMakePage={makePage}
+          onCompleteTask={completeTask}
+          onToggleSubtask={toggleSubtask}
+          onStarTask={toggleStar}
+          onDeleteTask={deleteTask}
+          onSetDueTask={(taskId, dueAt) => updateTask(taskId, { dueAt })}
+          onSetTimeSpentTask={adjustStopwatch}
+          onStopwatchTask={openStopwatchFor}
+          onRenameTask={(taskId, title) => updateTask(taskId, { title })}
+          onRenameList={renameListById}
+          onListMenu={openListMenu}
+          onMoveTask={moveTask}
+          onReorderTask={searching ? undefined : selectedView === 'today' ? reorderToday : selectedView === 'starred' ? reorderStarred : undefined}
+          onMoveList={moveList}
+          onCreateList={() => setCreateListOpen(true)}
+        />}
+    </TagsContext.Provider>
+  )
+  if (!pageTask || heldView.current.view !== selectedView) heldView.current = { view: selectedView, node: viewNode }
+
   return (
     <TagsContext.Provider value={tagsApi}>
       <div
@@ -956,6 +1099,8 @@ function App() {
           tasks={data.tasks}
           stopwatch={data.stopwatch}
           selectedView={selectedView}
+          openPageId={pageTask?.id ?? null}
+          onOpenPage={openPageInList}
           completedCount={completedTasks.length}
           trashCount={data.trash.length}
           launchAtLogin={data.preferences.launchAtLogin}
@@ -982,7 +1127,7 @@ function App() {
         />
         <section className="workspace">
           <UpdateNotice updates={updates} open={updateOpen} onOpen={setUpdateOpen} stopwatchRunning={anyRunning} />
-          {pageTask ? <TaskPage
+          {pageTask && <TaskPage
             key={pageTask.id}
             task={pageTask}
             lists={sortedLists}
@@ -991,97 +1136,21 @@ function App() {
             onDetails={() => setSelectedTaskId(pageTask.id)}
             onUpdate={(patch) => updateTask(pageTask.id, patch)}
             onComplete={(completed) => completeTask(pageTask.id, completed)}
-          /> : <>
-          <Header
-            title={page.title}
-            subline={page.subline}
-            icon={page.icon}
-            color={page.color}
-            sortMode={data.preferences.sortMode}
-            showSort={page.mode !== 'smart' || selectedView === 'today' || selectedView === 'starred'}
-            onSort={(sortMode) => updatePreferences({ sortMode })}
-            onRenameTitle={!searching && activeList ? (name) => renameListById(activeList.id, name) : undefined}
-            aside={sanctuaryOpen ? <>
-              <button className="icon-button" onClick={openTour} title="What’s new" aria-label="What’s new"><CircleHelp size={16} /></button>
-            </> : selectedView === 'stopwatch' && !searching ? (
-              <button className="topbar-button" onClick={enterStopwatchFull} title="Show only the stopwatch, filling the screen (F)"><Maximize2 size={14} /><span>Full screen</span></button>
-            ) : undefined}
-          />
-          {selectedView === 'completed' ? <Completed tasks={completedTasks} lists={sortedLists} onOpen={setSelectedTaskId} onReopen={(taskId) => completeTask(taskId, false)} onDelete={deleteTask} onSetTimeSpent={adjustStopwatch} onStopwatch={openStopwatchFor} onClear={clearCompleted} />
-            : selectedView === 'trash' ? <Trash entries={data.trash} onRestore={restoreTask} onPurge={purgeTask} onEmpty={emptyTrash} />
-            : sanctuaryOpen && sanctuary ? <Suspense fallback={<div className="sanctuary-page" />}><SanctuaryPage stats={sanctuary} state={data.sanctuary} cinderAway={anyRunning} onBuy={buyKeepsake} poke={hearthPoke} /></Suspense>
-            : selectedView === 'stopwatch' && !searching ? <StopwatchPage
-              tasks={data.tasks}
-              lists={sortedLists}
-              open={data.stopwatch}
-              target={stopwatchTarget}
-              onTarget={setStopwatchTarget}
-              onStart={startStopwatch}
-              onPause={pauseStopwatch}
-              onReset={resetStopwatch}
-              onAdjust={adjustStopwatch}
-              onMoveOpenToTask={moveOpenToTask}
-              onOpenTask={setSelectedTaskId}
-              onAddTask={addStopwatchTask}
-              onSetTags={(taskId, tagIds) => updateTask(taskId, { tagIds })}
-              onSetDone={setDoneToday}
-              onReorder={reorderStopwatch}
-              buddies={sanctuaryOn}
-              fullScreen={stopwatchFull}
-              onExitFullScreen={exitStopwatchFull}
-            />
-            : selectedView === 'calendar' && !searching ? <CalendarPage
-              tasks={data.tasks}
-              lists={sortedLists}
-              stopwatch={data.stopwatch}
-              onOpenTask={setSelectedTaskId}
-              onRenameTask={(taskId, title) => updateTask(taskId, { title })}
-              onSetTimeSpent={adjustStopwatch}
-              onStopwatch={openStopwatchFor}
-              onPlaceTasks={placeTasks}
-              onCopyTasks={copyTasksToDay}
-              onRemoveFocusDate={removeFocusDate}
-              onSetFocusStatus={setFocusStatus}
-              onAddTaskOnDay={addTaskOnDay}
-              onAddTask={(title, listId, extras) => { const target = listId ?? sortedLists[0]?.id; if (target) addTask(target, title, false, extras); else setCreateListOpen(true) }}
-            /> : <Board
-              mode={page.mode}
-              lists={sortedLists}
-              tasks={displayedTasks}
-              activeListId={activeListId}
-              doneCounts={doneCounts}
-              emptyIcon={page.icon}
-              sortMode={data.preferences.sortMode}
-              quickAddListId={quickAddListId}
-              quickAddEnabled={page.mode === 'list' || (!searching && (selectedView === 'today' || selectedView === 'starred'))}
-              onQuickAddList={setQuickAddListId}
-              onAddTask={(listId, title, openDetails) => addTask(listId, title, openDetails,
-                selectedView === 'today' ? { focusDates: [todayKey()] }
-                  : selectedView === 'starred' ? { starred: true }
-                  : {})}
-              onOpenTask={setSelectedTaskId}
-              onOpenTaskPage={(taskId) => openTaskPage(taskId, false)}
-              onCompleteTask={completeTask}
-              onToggleSubtask={toggleSubtask}
-              onStarTask={toggleStar}
-              onDeleteTask={deleteTask}
-              onSetDueTask={(taskId, dueAt) => updateTask(taskId, { dueAt })}
-              onSetTimeSpentTask={adjustStopwatch}
-              onStopwatchTask={openStopwatchFor}
-              onRenameTask={(taskId, title) => updateTask(taskId, { title })}
-              onRenameList={renameListById}
-              onListMenu={openListMenu}
-              onMoveTask={moveTask}
-              onReorderTask={searching ? undefined : selectedView === 'today' ? reorderToday : selectedView === 'starred' ? reorderStarred : undefined}
-              onMoveList={moveList}
-              onCreateList={() => setCreateListOpen(true)}
-            />}
-          </>}
+          />}
+          {/* The view waits behind an open page, so Back finds its month, scroll and folds as they were.
+              The Stopwatch goes instead: its water has no reason to keep going unseen. */}
+          {!(pageTask && selectedView === 'stopwatch') && <Activity mode={pageTask ? 'hidden' : 'visible'}>{heldView.current.node}</Activity>}
         </section>
 
-        {selectedTask && <><button className="panel-scrim" onClick={() => setSelectedTaskId(null)} aria-label="Close details" /><TaskPanel task={selectedTask} lists={sortedLists} onOpenPage={pageTask?.id === selectedTask.id ? undefined : () => openTaskPage(selectedTask.id, true)} onStopwatch={() => openStopwatchFor(selectedTask.id)} onSetTimeSpent={(seconds) => adjustStopwatch(selectedTask.id, seconds)} onUpdate={(patch) => {
-          if (patch.listId && patch.listId !== selectedTask.listId) moveTask(selectedTask.id, patch.listId)
-          else updateTask(selectedTask.id, patch)
+        {selectedTask && <><button className="panel-scrim" onClick={() => setSelectedTaskId(null)} aria-label="Close details" /><TaskPanel task={selectedTask} lists={sortedLists} onMakePage={() => makePage(selectedTask.id)} onUnmakePage={() => unmakePage(selectedTask.id)} onStopwatch={() => openStopwatchFor(selectedTask.id)} onSetTimeSpent={(seconds) => adjustStopwatch(selectedTask.id, seconds)} onUpdate={(patch) => {
+          if (patch.listId && patch.listId !== selectedTask.listId) {
+            moveTask(selectedTask.id, patch.listId)
+            // A page open over its list goes to the new list with it, so Back still leads to it.
+            if (pageTask && selectedView === `list:${selectedTask.listId}`) {
+              setSelectedView(`list:${patch.listId}`)
+              setPageView({ taskId: pageTask.id, view: `list:${patch.listId}` })
+            }
+          } else updateTask(selectedTask.id, patch)
         }} onComplete={(completed) => completeTask(selectedTask.id, completed)} onDelete={() => deleteTask(selectedTask.id)} onClose={() => setSelectedTaskId(null)} /></>}
 
         {createListOpen && <CreateListModal onClose={() => setCreateListOpen(false)} onCreate={addList} />}

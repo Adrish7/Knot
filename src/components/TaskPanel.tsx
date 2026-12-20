@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, CalendarDays, Check, ChevronDown, Clock3, ListChecks, Maximize2, Play, Plus, Repeat2, Star, Tag, Timer, Trash2, X } from 'lucide-react'
+import { Bell, CalendarClock, CalendarDays, Check, ChevronDown, Clock3, FilePlus2, ListChecks, Play, Plus, Repeat2, Star, Tag, Timer, Trash2, Undo2, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { formatDayKey } from '../format'
 import { PageEditor, type PageEditorHandle } from './PageEditor'
@@ -16,25 +16,27 @@ interface TaskPanelProps {
   onDelete: () => void
   onStopwatch: () => void
   onSetTimeSpent: (seconds: number) => void
-  onOpenPage?: () => void // absent while the task's page is open behind the panel
+  onMakePage: () => void
+  onUnmakePage: () => void // a page back into an ordinary task, with everything on it kept
   onClose: () => void
 }
 
-export function TaskPanel({ task, lists, onUpdate, onComplete, onDelete, onStopwatch, onSetTimeSpent, onOpenPage, onClose }: TaskPanelProps) {
+export function TaskPanel({ task, lists, onUpdate, onComplete, onDelete, onStopwatch, onSetTimeSpent, onMakePage, onUnmakePage, onClose }: TaskPanelProps) {
   const editor = useRef<PageEditorHandle>(null)
   const titleRef = useRef<HTMLTextAreaElement>(null)
 
   // Closing the panel (Escape, the scrim, another task) skips the title's blur, so a title left
   // empty is filled in when the panel lets go of the task.
-  const latest = useRef({ title: task.title, onUpdate })
-  useEffect(() => { latest.current = { title: task.title, onUpdate } })
+  const untitled = task.isPage ? 'Untitled page' : 'Untitled task'
+  const latest = useRef({ title: task.title, untitled, onUpdate })
+  useEffect(() => { latest.current = { title: task.title, untitled, onUpdate } })
   useEffect(() => () => {
-    if (!latest.current.title.trim()) latest.current.onUpdate({ title: 'Untitled task' })
+    if (!latest.current.title.trim()) latest.current.onUpdate({ title: latest.current.untitled })
   }, [task.id])
   const listColor = lists.find((list) => list.id === task.listId)?.color
 
   return (
-    <aside className={`task-panel ${listColor ? 'is-accented' : ''}`} style={listColor ? { '--list-accent': listColor } as React.CSSProperties : undefined} aria-label="Task details">
+    <aside className={`task-panel ${listColor ? 'is-accented' : ''}`} style={listColor ? { '--list-accent': listColor } as React.CSSProperties : undefined} aria-label={task.isPage ? 'Page details' : 'Task details'}>
       <div className="panel-topline">
         <button className={`panel-complete ${task.completed ? 'done' : ''}`} onClick={() => onComplete(!task.completed)}>
           <span>{task.completed && <Check size={14} strokeWidth={3} />}</span>{task.completed ? 'Completed' : 'Mark complete'}
@@ -46,12 +48,13 @@ export function TaskPanel({ task, lists, onUpdate, onComplete, onDelete, onStopw
       </div>
 
       <div className="panel-scroll">
-        <textarea ref={titleRef} className="task-title-editor" value={task.title} rows={2} maxLength={500} onChange={(event) => onUpdate({ title: event.target.value })} onBlur={(event) => onUpdate({ title: event.currentTarget.value.trim() || 'Untitled task' })} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (onOpenPage) editor.current?.focusStart(); else event.currentTarget.blur() } }} aria-label="Task title" />
-        {onOpenPage && <>
+        <textarea ref={titleRef} className="task-title-editor" value={task.title} rows={2} maxLength={500} onChange={(event) => onUpdate({ title: event.target.value })} onBlur={(event) => onUpdate({ title: event.currentTarget.value.trim() || untitled })} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (!task.isPage) editor.current?.focusStart(); else event.currentTarget.blur() } }} aria-label="Task title" />
+        {/* A page's own lines are on the page, which is open behind the panel. */}
+        {!task.isPage && <>
           <PageEditor ref={editor} variant="panel" lines={task.page} onChange={(page) => onUpdate({ page })} placeholder="Add notes…" label="Notes and subtasks" onLeaveTop={() => titleRef.current?.focus()} />
           <div className="panel-page-actions">
             <button type="button" className="panel-page-action" onClick={() => editor.current?.addSubtask()}><Plus size={15} />Add subtask</button>
-            <button type="button" className="panel-page-action is-quiet" onClick={onOpenPage} title="Open the notes and subtasks as a full page"><Maximize2 size={13} />Open page</button>
+            <button type="button" className="panel-page-action" onClick={onMakePage} title="Turn this task into a page that holds its own tasks and opens in one click"><FilePlus2 size={14} />Make a page</button>
           </div>
         </>}
 
@@ -105,7 +108,8 @@ export function TaskPanel({ task, lists, onUpdate, onComplete, onDelete, onStopw
       </div>
 
       <div className="panel-footer">
-        <button className="delete-task" onClick={onDelete}><Trash2 size={15} />Delete task</button>
+        {task.isPage && <button className="unmake-page" onClick={onUnmakePage} title="Everything on the page stays with the task"><Undo2 size={15} />Turn back into a task</button>}
+        <button className="delete-task" onClick={onDelete}><Trash2 size={15} />{task.isPage ? 'Delete page' : 'Delete task'}</button>
       </div>
     </aside>
   )

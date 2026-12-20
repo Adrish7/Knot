@@ -293,7 +293,7 @@ export function StopwatchPage({ tasks, lists, open, target, onTarget, onStart, o
                 <>
                   <span className="sw-ctl-sep" aria-hidden="true" />
                   <TagPicker variant="button" selected={targetTask.tagIds} taskTitle={targetTask.title} onChange={(tagIds) => onSetTags(targetTask.id, tagIds)} />
-                  <button className="sw-link" onClick={() => onOpenTask(targetTask.id)}>Open task<ArrowRight size={13} /></button>
+                  <button className="sw-link" onClick={() => onOpenTask(targetTask.id)}>{targetTask.isPage ? 'Open page' : 'Open task'}<ArrowRight size={13} /></button>
                 </>
               )
               : hasTime(open, now) && others.length + rows.length > 0 && (

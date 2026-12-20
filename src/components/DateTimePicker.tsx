@@ -1,7 +1,7 @@
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { dateKey, formatDue, sameDay, todayDate } from '../format'
+import { dateKey, formatDayKey, formatDue, parseDateKey, sameDay, todayDate, todayKey } from '../format'
 
 interface DateTimePickerProps {
   value: string | null
@@ -25,7 +25,7 @@ function shiftMonth(date: Date, months: number) {
 // outside press or Escape, and keeps it attached while anything else scrolls. It re-anchors
 // whenever `layoutKey` changes, for content that resizes the popover. `align` picks which edge of
 // the field the popover lines up with when there is room.
-export function usePopover(open: boolean, onDismiss: (reason: 'outside' | 'escape') => void, layoutKey?: unknown, align: 'start' | 'end' = 'end') {
+export function usePopover(open: boolean, onDismiss: (reason: 'outside' | 'escape' | 'away') => void, layoutKey?: unknown, align: 'start' | 'end' = 'end') {
   const fieldRef = useRef<HTMLDivElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
   const [coords, setCoords] = useState({ top: 0, left: 0 })
@@ -76,6 +76,12 @@ export function usePopover(open: boolean, onDismiss: (reason: 'outside' | 'escap
       document.removeEventListener('scroll', onScroll, true)
     }
   }, [open])
+
+  // The popover lives outside the view it came from, so it has to be let go of when that view is put
+  // away (a page opened over it) as well as when its field is gone.
+  const openRef = useRef(open)
+  openRef.current = open
+  useLayoutEffect(() => () => { if (openRef.current) dismissRef.current('away') }, [])
 
   return { fieldRef, popoverRef, coords }
 }
@@ -144,6 +150,58 @@ export function FocusDayPicker({ dates, onChange }: { dates: string[]; onChange:
             <div className="date-shortcuts">
               <button type="button" onClick={() => toggleDay(todayDate())}>Today</button>
               <button type="button" onClick={() => { const tomorrow = todayDate(); tomorrow.setDate(tomorrow.getDate() + 1); toggleDay(tomorrow) }}>Tomorrow</button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
+  )
+}
+
+// A subtask's own day, at the end of its line: the day once it has one, otherwise a calendar button
+// that shows while the line is hovered or written. Picking a day closes it.
+export function DayPicker({ value, done, label, onChange }: { value: string | null; done: boolean; label: string; onChange: (day: string | null) => void }) {
+  const [open, setOpen] = useState(false)
+  const [viewMonth, setViewMonth] = useState(() => monthStart(todayDate()))
+  const { fieldRef, popoverRef, coords } = usePopover(open, () => setOpen(false), viewMonth)
+  const today = todayKey()
+
+  const pick = (day: Date | null) => {
+    onChange(day && dateKey(day))
+    setOpen(false)
+  }
+  const daysAhead = (days: number) => {
+    const day = todayDate()
+    day.setDate(day.getDate() + days)
+    return day
+  }
+
+  return (
+    <div className={`line-date ${open ? 'is-open' : ''}`} ref={fieldRef}>
+      <button
+        type="button"
+        className={`line-date-button ${value ? 'has-value' : ''} ${!done && value === today ? 'is-today' : ''} ${!done && value && value < today ? 'overdue' : ''}`}
+        aria-label={value ? `${label}: ${formatDayKey(value)}. Change the date` : `Add a date to ${label}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={value ? 'Change date' : 'Add a date'}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          setViewMonth(monthStart(value ? parseDateKey(value) : todayDate()))
+          setOpen(!open)
+        }}
+      >
+        {value ? formatDayKey(value) : <CalendarDays size={14} />}
+      </button>
+      {open && createPortal(
+        <div className="date-popover" ref={popoverRef} role="dialog" aria-label="Choose a date" style={coords} onClick={stopBubbling} onDoubleClick={stopBubbling} onMouseDown={(event) => { event.stopPropagation(); event.preventDefault() /* the caret stays in the line */ }}>
+          <MonthGrid viewMonth={viewMonth} onViewMonth={setViewMonth} isSelected={(day) => value === dateKey(day)} onPick={pick} />
+          <div className="date-popover-foot">
+            <div className="date-shortcuts">
+              <button type="button" onClick={() => pick(daysAhead(0))}>Today</button>
+              <button type="button" onClick={() => pick(daysAhead(1))}>Tomorrow</button>
+              {value && <button type="button" onClick={() => pick(null)}>Clear</button>}
             </div>
           </div>
         </div>,

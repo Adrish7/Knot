@@ -18,8 +18,9 @@ interface BoardProps {
   quickAddEnabled: boolean
   onQuickAddList: (listId: string | null) => void
   onAddTask: (listId: string, title: string, openDetails?: boolean) => void
+  onAddPage: (listId: string, title: string) => void
   onOpenTask: (taskId: string) => void
-  onOpenTaskPage: (taskId: string) => void
+  onMakePage: (taskId: string) => void
   onCompleteTask: (taskId: string, completed: boolean) => void
   onToggleSubtask: (taskId: string, subtaskId: string) => void
   onStarTask: (taskId: string) => void
@@ -55,6 +56,7 @@ export function Board(props: BoardProps) {
   const { mode, lists, tasks, activeListId, sortMode } = props
 
   const listNameFor = (task: Task) => (mode === 'smart' ? lists.find((list) => list.id === task.listId)?.name : undefined)
+  const listColorFor = (task: Task) => (mode === 'smart' ? lists.find((list) => list.id === task.listId)?.color : undefined)
 
   const grouped = useMemo(() => new Map(lists.map((list) => [list.id, sortTasks(tasks.filter((task) => task.listId === list.id), sortMode)])), [lists, tasks, sortMode])
 
@@ -196,9 +198,9 @@ export function Board(props: BoardProps) {
                     <div><ListRing color={list.color} progress={listProgress(open.length, props.doneCounts[list.id] ?? 0)} /><EditableListName list={list} onRename={props.onRenameList} /><span className="card-count">{open.length}</span></div>
                     <button className="icon-button small" aria-label={`Options for ${list.name}`} aria-haspopup="menu" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); props.onListMenu(list, event.currentTarget) }}><MoreHorizontal size={16} /></button>
                   </header>
-                  <QuickAdd expanded={props.quickAddListId === list.id} onExpand={() => props.onQuickAddList(list.id)} onCancel={() => props.onQuickAddList(null)} onAdd={(title, openDetails) => props.onAddTask(list.id, title, openDetails)} />
+                  <QuickAdd expanded={props.quickAddListId === list.id} onExpand={() => props.onQuickAddList(list.id)} onCancel={() => props.onQuickAddList(null)} onAdd={(title, openDetails) => props.onAddTask(list.id, title, openDetails)} onAddPage={(title) => props.onAddPage(list.id, title)} />
                   <div className="task-stack">
-                    {open.map((task) => <TaskItem key={task.id} task={task} onOpen={props.onOpenTask} onOpenPage={props.onOpenTaskPage} onComplete={props.onCompleteTask} onToggleSubtask={props.onToggleSubtask} onStar={props.onStarTask} onDelete={props.onDeleteTask} onSetDue={props.onSetDueTask} onSetTimeSpent={props.onSetTimeSpentTask} onStopwatch={props.onStopwatchTask} onRename={props.onRenameTask} onDragStart={sortMode === 'manual' ? startDrag : undefined} onDragEnd={finishDrag} dropEdge={edgeFor(list.id, open, task)} />)}
+                    {open.map((task) => <TaskItem key={task.id} task={task} onOpen={props.onOpenTask} onMakePage={props.onMakePage} onComplete={props.onCompleteTask} onToggleSubtask={props.onToggleSubtask} onStar={props.onStarTask} onDelete={props.onDeleteTask} onSetDue={props.onSetDueTask} onSetTimeSpent={props.onSetTimeSpentTask} onStopwatch={props.onStopwatchTask} onRename={props.onRenameTask} onDragStart={sortMode === 'manual' ? startDrag : undefined} onDragEnd={finishDrag} dropEdge={edgeFor(list.id, open, task)} />)}
                     {showEmptyDropLine(list.id, open) && <div className="drop-line" />}
                     {open.length === 0 && <div className="mini-empty"><CheckCircle2 size={19} /><span>All clear</span></div>}
                   </div>
@@ -224,7 +226,7 @@ export function Board(props: BoardProps) {
   return (
     <main className="content-area focus-scroll">
       <section className="focus-sheet">
-        {defaultListId && props.quickAddEnabled && <QuickAdd expanded={props.quickAddListId === defaultListId} onExpand={() => props.onQuickAddList(defaultListId)} onCancel={() => props.onQuickAddList(null)} onAdd={(title, openDetails) => props.onAddTask(defaultListId, title, openDetails)} />}
+        {defaultListId && props.quickAddEnabled && <QuickAdd expanded={props.quickAddListId === defaultListId} onExpand={() => props.onQuickAddList(defaultListId)} onCancel={() => props.onQuickAddList(null)} onAdd={(title, openDetails) => props.onAddTask(defaultListId, title, openDetails)} onAddPage={(title) => props.onAddPage(defaultListId, title)} />}
 
         <div
           className="focus-tasks"
@@ -237,8 +239,9 @@ export function Board(props: BoardProps) {
               key={task.id}
               task={task}
               listName={listNameFor(task)}
+              listColor={listColorFor(task)}
               onOpen={props.onOpenTask}
-              onOpenPage={props.onOpenTaskPage}
+              onMakePage={props.onMakePage}
               onComplete={props.onCompleteTask}
               onToggleSubtask={props.onToggleSubtask}
               onStar={props.onStarTask}
@@ -264,7 +267,7 @@ export function Board(props: BoardProps) {
         {complete.length > 0 && (
           <div className="focus-completed">
             <div className="focus-section-label"><span>Completed</span><span>{complete.length}</span></div>
-            {complete.map((task) => <TaskItem compact key={task.id} task={task} listName={listNameFor(task)} onOpen={props.onOpenTask} onOpenPage={props.onOpenTaskPage} onComplete={props.onCompleteTask} onToggleSubtask={props.onToggleSubtask} onStar={props.onStarTask} onDelete={props.onDeleteTask} onSetTimeSpent={props.onSetTimeSpentTask} onStopwatch={props.onStopwatchTask} onRename={props.onRenameTask} />)}
+            {complete.map((task) => <TaskItem compact key={task.id} task={task} listName={listNameFor(task)} listColor={listColorFor(task)} onOpen={props.onOpenTask} onMakePage={props.onMakePage} onComplete={props.onCompleteTask} onToggleSubtask={props.onToggleSubtask} onStar={props.onStarTask} onDelete={props.onDeleteTask} onSetTimeSpent={props.onSetTimeSpentTask} onStopwatch={props.onStopwatchTask} onRename={props.onRenameTask} />)}
           </div>
         )}
       </section>

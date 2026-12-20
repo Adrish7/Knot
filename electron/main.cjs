@@ -240,7 +240,11 @@ function scheduleNotifications(data) {
   }
   const today = appDay(new Date())
   const dueTodayCount = tasks.filter((task) => !task.completed && task.dueAt && appDay(new Date(task.dueAt)) === today).length
-  if (process.platform === 'darwin') app.dock.setBadge(dueTodayCount ? String(dueTodayCount) : '')
+  // Subtasks carry plain days of their own; the ones for today and still to do count as well.
+  const subtasksToday = tasks.reduce((count, task) => task.completed || !Array.isArray(task.page) ? count
+    : count + task.page.filter((line) => line && line.kind === 'subtask' && !line.completed && line.date === today && typeof line.text === 'string' && line.text.trim()).length, 0)
+  const badge = dueTodayCount + subtasksToday
+  if (process.platform === 'darwin') app.dock.setBadge(badge ? String(badge) : '')
 }
 
 // The rolling backup, then the newest daily snapshot that still reads as Knot data.

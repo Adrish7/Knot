@@ -94,6 +94,7 @@ export function createTask(listId: string | null, title: string, sortOrder: numb
     listId,
     title: title.trim(),
     page: [],
+    isPage: false,
     dueAt: null,
     focusDates: [],
     focusStatus: {},
@@ -133,8 +134,8 @@ export function createSeedData(): KnotData {
       make(focusId, 'Shape the week', 0, {
         page: [
           { id: uid('line'), kind: 'text', text: 'Choose the three outcomes that would make this week feel complete.' },
-          { id: uid('line'), kind: 'subtask', text: 'Review calendar', completed: true },
-          { id: uid('line'), kind: 'subtask', text: 'Choose top three outcomes', completed: false },
+          { id: uid('line'), kind: 'subtask', text: 'Review calendar', completed: true, date: null },
+          { id: uid('line'), kind: 'subtask', text: 'Choose top three outcomes', completed: false, date: dayKey(0) },
         ],
         dueAt: isoDate(0, 18),
         focusDates: [dayKey(0)],
@@ -144,7 +145,15 @@ export function createSeedData(): KnotData {
       make(focusId, 'Friday weekly review', 2, { dueAt: isoDate(3, 17), recurrence: 'weekly' }),
       make(personalId, 'Book a table for Saturday', 0, { dueAt: isoDate(2, 19) }),
       make(personalId, 'Water the plants', 1, { recurrence: 'weekly' }),
-      make(somedayId, 'Plan a screen-free Sunday', 0, { page: [{ id: uid('line'), kind: 'text', text: 'Walk, a good lunch, and the book on the nightstand.' }] }),
+      make(somedayId, 'Plan a screen-free Sunday', 0, {
+        isPage: true,
+        page: [
+          { id: uid('line'), kind: 'text', text: 'Walk, a good lunch, and the book on the nightstand.' },
+          { id: uid('line'), kind: 'subtask', text: 'Pick a walking route', completed: true, date: null },
+          { id: uid('line'), kind: 'subtask', text: 'Buy things for lunch', completed: false, date: dayKey(2) },
+          { id: uid('line'), kind: 'subtask', text: 'Leave the phone in a drawer', completed: false, date: null },
+        ],
+      }),
       make(somedayId, 'Learn to make fresh pasta', 1),
     ],
     tags: createDefaultTags(),
@@ -283,6 +292,7 @@ function normalizeTask(candidate: Record<string, unknown>, listId: string | null
     listId,
     title: cleanText(candidate.title) || 'Untitled task',
     page: normalizePage(candidate.page, candidate.notes, candidate.subtasks),
+    isPage: candidate.isPage === true,
     dueAt: nullableIso(candidate.dueAt),
     focusDates,
     focusStatus: normalizeFocusStatus(candidate.focusStatus, focusDates),
@@ -387,7 +397,7 @@ function normalizePage(value: unknown, legacyNotes: unknown, legacySubtasks: unk
   if (Array.isArray(value)) {
     return value.flatMap((candidate): PageLine[] => {
       if (!isRecord(candidate) || typeof candidate.text !== 'string') return []
-      if (candidate.kind === 'subtask') return [{ id: freshId(candidate.id), kind: 'subtask', text: oneLine(candidate.text), completed: Boolean(candidate.completed) }]
+      if (candidate.kind === 'subtask') return [{ id: freshId(candidate.id), kind: 'subtask', text: oneLine(candidate.text), completed: Boolean(candidate.completed), date: typeof candidate.date === 'string' && DAY_KEY_PATTERN.test(candidate.date) ? candidate.date : null }]
       if (candidate.kind === 'text') return textLines(candidate.text, candidate.id)
       return []
     })
@@ -396,7 +406,7 @@ function normalizePage(value: unknown, legacyNotes: unknown, legacySubtasks: unk
   const page: PageLine[] = typeof legacyNotes === 'string' && legacyNotes.trim() ? textLines(legacyNotes.replace(/\s+$/, '')) : []
   for (const candidate of Array.isArray(legacySubtasks) ? legacySubtasks : []) {
     if (!isRecord(candidate)) continue
-    page.push({ id: freshId(candidate.id), kind: 'subtask', text: oneLine(cleanText(candidate.title)) || 'Untitled subtask', completed: Boolean(candidate.completed) })
+    page.push({ id: freshId(candidate.id), kind: 'subtask', text: oneLine(cleanText(candidate.title)) || 'Untitled subtask', completed: Boolean(candidate.completed), date: null })
   }
   return page
 }

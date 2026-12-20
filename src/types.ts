@@ -35,6 +35,7 @@ export interface Subtask {
   kind: 'subtask'
   text: string
   completed: boolean
+  date: string | null // its own day, 'YYYY-MM-DD': shows in the calendar and brings the task onto Today
 }
 
 export type PageLine = TextLine | Subtask
@@ -54,6 +55,7 @@ export interface Task {
   listId: string | null // null means the task exists only on its calendar day(s)
   title: string
   page: PageLine[] // notes and subtasks, in the order they are written
+  isPage: boolean // made into a page by the user: it stands for the tasks on it, and opens as a page everywhere
   dueAt: string | null
   focusDates: string[] // local day keys, 'YYYY-MM-DD'
   focusStatus: Record<string, FocusStatus> // day key -> outcome for that focus day

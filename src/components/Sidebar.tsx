@@ -1,5 +1,5 @@
 import { CalendarDays, CheckCircle2, ChevronLeft, CircleArrowDown, Download, Ellipsis, Inbox, Leaf, MoonStar, PanelLeft, Plus, Power, RefreshCw, Search, Settings2, Star, Sun, Timer, Trash2, Upload, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { dayKeyOf, isForToday, todayKey } from '../format'
 import { dayBalance, isBreakTask } from '../tags'
 import { formatClock, formatSpent, isRunning, totalSeconds } from '../time'
@@ -9,6 +9,8 @@ import type { UpdateApi } from '../useUpdate'
 import type { EnergyState, GrowthStage } from '../sanctuary'
 import { HearthBadge } from './sanctuary/HearthBadge'
 import { ListRing, listProgress } from './ListRing'
+import { pageProgress } from '../page'
+import { PageGlyph } from './PageGlyph'
 import { useTags } from './Tags'
 
 interface SidebarProps {
@@ -17,6 +19,8 @@ interface SidebarProps {
   tasks: Task[]
   stopwatch: TimeTrack
   selectedView: ViewId
+  openPageId: string | null // the page open in the workspace
+  onOpenPage: (task: Task) => void
   completedCount: number
   trashCount: number
   launchAtLogin: boolean
@@ -42,7 +46,10 @@ interface SidebarProps {
   onShowWhatsNew: () => void
 }
 
-export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView, completedCount, trashCount, launchAtLogin, theme, query, searchRef, onQuery, onSelect, onCreateList, onListMenu, onRenameList, onToggle, onLaunchAtLogin, onTheme, onExport, onImport, updates, onShowUpdate, buddy, sanctuaryOn, onSanctuary, onBuddy, onShowWhatsNew }: SidebarProps) {
+export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view, openPageId, onOpenPage, completedCount, trashCount, launchAtLogin, theme, query, searchRef, onQuery, onSelect, onCreateList, onListMenu, onRenameList, onToggle, onLaunchAtLogin, onTheme, onExport, onImport, updates, onShowUpdate, buddy, sanctuaryOn, onSanctuary, onBuddy, onShowWhatsNew }: SidebarProps) {
+  // While a page listed below is open, its own row is the one marked, not the view underneath.
+  const pageListed = openPageId !== null && tasks.some((task) => task.id === openPageId && task.listId !== null && !task.completed)
+  const selectedView = pageListed ? null : view
   const [editingListId, setEditingListId] = useState<string | null>(null)
   const [draftListName, setDraftListName] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -134,8 +141,10 @@ export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView, comp
               setEditingListId(null)
               if (name && name !== list.name) onRenameList(list.id, name)
             }
+            const pages = tasks.filter((task) => task.isPage && task.listId === list.id && !task.completed).sort((a, b) => a.sortOrder - b.sortOrder)
             return (
-              <div className={`list-nav-row ${selectedView === `list:${list.id}` ? 'active' : ''}`} key={list.id}>
+              <Fragment key={list.id}>
+              <div className={`list-nav-row ${selectedView === `list:${list.id}` ? 'active' : ''}`}>
                 <div className="list-nav-main" role="button" tabIndex={editing ? -1 : 0} title={collapsed ? list.name : undefined} onClick={() => !editing && onSelect(`list:${list.id}`)} onKeyDown={(event) => {
                   if (!editing && (event.key === 'Enter' || event.key === ' ')) onSelect(`list:${list.id}`)
                 }}>
@@ -169,6 +178,23 @@ export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView, comp
                 </div>
                 <button className="list-more" aria-label={`More options for ${list.name}`} aria-haspopup="menu" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onListMenu(list, event.currentTarget) }}><Ellipsis size={15} /></button>
               </div>
+              {pages.map((task) => {
+                const { total, done, ratio } = pageProgress(task)
+                return (
+                  <button
+                    key={task.id}
+                    className={`page-nav-row ${openPageId === task.id ? 'active' : ''}`}
+                    style={{ '--page-color': list.color } as React.CSSProperties}
+                    onClick={() => onOpenPage(task)}
+                    title={total === 0 ? task.title : `${task.title}, ${done} of ${total} done`}
+                    aria-current={openPageId === task.id ? 'page' : undefined}
+                  >
+                    <PageGlyph progress={ratio} />
+                    {!collapsed && <><span className="list-name">{task.title}</span><span className="nav-count">{total - done || ''}</span></>}
+                  </button>
+                )
+              })}
+              </Fragment>
             )
           })}
         </div>
