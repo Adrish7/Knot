@@ -1,13 +1,11 @@
-import { CalendarDays, CheckCircle2, ChevronLeft, CircleArrowDown, Download, Ellipsis, Inbox, Leaf, MoonStar, PanelLeft, Plus, Power, RefreshCw, Search, Settings2, Star, Sun, Timer, Trash2, Upload, X } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ChevronLeft, CircleArrowDown, Download, Ellipsis, Inbox, PanelLeft, Plus, Power, RefreshCw, Search, Settings2, Star, Sun, Timer, Trash2, Upload, X } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { dayKeyOf, isForToday, todayKey } from '../format'
+import { isForToday, todayKey } from '../format'
 import { dayBalance, isBreakTask } from '../tags'
 import { formatClock, formatSpent, isRunning, totalSeconds } from '../time'
 import { useNow } from '../useNow'
 import type { Task, TaskList, ThemeMode, TimeTrack, ViewId } from '../types'
 import type { UpdateApi } from '../useUpdate'
-import type { EnergyState, GrowthStage } from '../sanctuary'
-import { HearthBadge } from './sanctuary/HearthBadge'
 import { ListRing, listProgress } from './ListRing'
 import { pageProgress } from '../page'
 import { PageGlyph } from './PageGlyph'
@@ -39,14 +37,9 @@ interface SidebarProps {
   onImport?: () => void
   updates: UpdateApi
   onShowUpdate: () => void // opens the New update card at the top right
-  buddy: { state: EnergyState; stage: GrowthStage; here: boolean } | null // here: the Sanctuary is open; null while it is turned off
-  sanctuaryOn: boolean
-  onSanctuary: (on: boolean) => void
-  onBuddy: () => void
-  onShowWhatsNew: () => void
 }
 
-export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view, openPageId, onOpenPage, completedCount, trashCount, launchAtLogin, theme, query, searchRef, onQuery, onSelect, onCreateList, onListMenu, onRenameList, onToggle, onLaunchAtLogin, onTheme, onExport, onImport, updates, onShowUpdate, buddy, sanctuaryOn, onSanctuary, onBuddy, onShowWhatsNew }: SidebarProps) {
+export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view, openPageId, onOpenPage, completedCount, trashCount, launchAtLogin, theme, query, searchRef, onQuery, onSelect, onCreateList, onListMenu, onRenameList, onToggle, onLaunchAtLogin, onTheme, onExport, onImport, updates, onShowUpdate }: SidebarProps) {
   // While a page listed below is open, its own row is the one marked, not the view underneath.
   const pageListed = openPageId !== null && tasks.some((task) => task.id === openPageId && task.listId !== null && !task.completed)
   const selectedView = pageListed ? null : view
@@ -86,18 +79,6 @@ export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view
   const today = dayBalance(tasks, stopwatch, tags, todayKey(), now)
   const todayLabel = formatSpent(today.work)
   const allTimeLabel = formatSpent(tasks.reduce((sum, task) => isBreakTask(task, tags) ? sum : sum + totalSeconds(task.time, now), 0) + totalSeconds(stopwatch, now))
-  // Hearth hops when a task is done, wherever it was done.
-  const doneToday = tasks.filter((task) => task.focusStatus[todayKey()] === 'done' || (task.completed && task.completedAt !== null && dayKeyOf(new Date(task.completedAt)) === todayKey())).length
-  const lastDone = useRef(doneToday)
-  const [cheer, setCheer] = useState(false)
-  useEffect(() => {
-    const more = doneToday > lastDone.current
-    lastDone.current = doneToday
-    if (!more) return
-    setCheer(true)
-    const timer = window.setTimeout(() => setCheer(false), 760)
-    return () => window.clearTimeout(timer)
-  }, [doneToday])
   const todayHint = `${today.tasks === 0 ? 'Time spent today' : `Time spent today across ${today.tasks} ${today.tasks === 1 ? 'task' : 'tasks'}`}${today.breaks >= 60 ? `, not counting ${formatSpent(today.breaks)} of breaks` : ''}`
 
   return (
@@ -122,7 +103,6 @@ export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view
           <SidebarLink collapsed={collapsed} active={selectedView === 'calendar'} color="var(--c-calendar)" icon={<CalendarDays />} label="Calendar" count={0} onClick={() => onSelect('calendar')} />
           <SidebarLink collapsed={collapsed} active={selectedView === 'starred'} color="var(--c-starred)" icon={<Star fill="currentColor" />} label="Starred" count={starredCount} onClick={() => onSelect('starred')} />
           <SidebarLink collapsed={collapsed} active={selectedView === 'stopwatch'} color="var(--c-timer)" icon={<Timer />} label="Stopwatch" count={runningTrack ? <span className="nav-live"><span className="run-dot" aria-hidden="true" />{formatClock(totalSeconds(runningTrack, now))}</span> : 0} onClick={() => onSelect('stopwatch')} />
-          {sanctuaryOn && <SidebarLink collapsed={collapsed} active={selectedView === 'sanctuary'} color="var(--c-sanctuary)" icon={<MoonStar />} label="Sanctuary" count={0} onClick={() => onSelect('sanctuary')} data-tour="sanctuary-nav" />}
         </nav>
         <nav className="secondary-nav" aria-label="Archive">
           <SidebarLink collapsed={collapsed} active={selectedView === 'completed'} color="var(--c-done)" icon={<CheckCircle2 />} label="Completed" count={completedCount} onClick={() => onSelect('completed')} />
@@ -202,13 +182,10 @@ export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view
 
       <div className="sidebar-divider" />
 
-      <div className="sidebar-total-row">
-        <button className="sidebar-total" onClick={() => onSelect('stopwatch')} title={`${todayHint}: ${todayLabel}. All time: ${allTimeLabel}. Opens the stopwatch.`} aria-label={`Time today: ${todayLabel}. Open the stopwatch`}>
-          <Timer />
-          {!collapsed && <><span>Time today</span><span className="nav-count">{todayLabel}</span></>}
-        </button>
-        {!collapsed && buddy && <HearthBadge state={buddy.state} stage={buddy.stage} here={buddy.here} cheer={cheer} onClick={onBuddy} />}
-      </div>
+      <button className="sidebar-total" onClick={() => onSelect('stopwatch')} title={`${todayHint}: ${todayLabel}. All time: ${allTimeLabel}. Opens the stopwatch.`} aria-label={`Time today: ${todayLabel}. Open the stopwatch`}>
+        <Timer />
+        {!collapsed && <><span>Time today</span><span className="nav-count">{todayLabel}</span></>}
+      </button>
 
       <div className="sidebar-footer" ref={footerRef}>
         <button className="new-list-button" onClick={onCreateList} title="New list"><Plus size={16} />{!collapsed && <span>New list</span>}</button>
@@ -232,13 +209,6 @@ export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view
               <span><Power size={15} />Open at login</span>
               <span className={`switch ${launchAtLogin ? 'on' : ''}`} />
             </button>
-            <button className="settings-row settings-action" role="switch" aria-checked={sanctuaryOn} onClick={() => onSanctuary(!sanctuaryOn)} title="The Sanctuary, Hearth and Cinder. Turned off, none of it is loaded, so Knot does less.">
-              <span><Leaf size={15} />Sanctuary</span>
-              <span className={`switch ${sanctuaryOn ? 'on' : ''}`} />
-            </button>
-            {sanctuaryOn && <button className="settings-row settings-action" onClick={() => { setSettingsOpen(false); onShowWhatsNew() }}>
-              <span><MoonStar size={15} />Show what’s new</span>
-            </button>}
             {onExport && onImport && <>
               <div className="settings-divider" />
               <button className="settings-row settings-action" onClick={() => { setSettingsOpen(false); onExport() }}>
@@ -293,9 +263,9 @@ function UpdateIcon({ updates, onShowUpdate }: { updates: UpdateApi; onShowUpdat
   )
 }
 
-function SidebarLink({ collapsed, active, color, icon, label, count, onClick, ...rest }: { collapsed: boolean; active: boolean; color: string; icon: React.ReactNode; label: string; count: React.ReactNode; onClick: () => void; 'data-tour'?: string }) {
+function SidebarLink({ collapsed, active, color, icon, label, count, onClick }: { collapsed: boolean; active: boolean; color: string; icon: React.ReactNode; label: string; count: React.ReactNode; onClick: () => void }) {
   return (
-    <button {...rest} className={`sidebar-link ${active ? 'active' : ''}`} style={{ '--view-color': color } as React.CSSProperties} onClick={onClick} title={collapsed ? label : undefined} aria-current={active ? 'page' : undefined}>
+    <button className={`sidebar-link ${active ? 'active' : ''}`} style={{ '--view-color': color } as React.CSSProperties} onClick={onClick} title={collapsed ? label : undefined} aria-current={active ? 'page' : undefined}>
       {icon}
       {!collapsed && <><span>{label}</span><span className="nav-count">{count || ''}</span></>}
     </button>

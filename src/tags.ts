@@ -1,4 +1,4 @@
-import { daySeconds, daySpans } from './time'
+import { daySeconds, daySpans, isRunning } from './time'
 import type { Tag, Task, TimeTrack } from './types'
 
 // Tags label tasks across lists. One of them is the break tag: time on tasks wearing it is a break,
@@ -54,4 +54,26 @@ export function dayBalance(tasks: Task[], open: TimeTrack, tags: Tag[], day: str
   }
   balance.breaks = balance.breakTagged + balance.between
   return balance
+}
+
+// Working longer than this without a break gets an offer of one on the Stopwatch page. Gaps shorter
+// than BREAK_GAP don't count as a break.
+export const LONG_WORK_SECONDS = 50 * 60
+const BREAK_GAP_SECONDS = 5 * 60
+
+// Seconds since the last break in the stretch of work going on now; 0 while nothing runs or the
+// stopwatch is on a break-tagged task.
+export function unbrokenWork(tasks: Task[], open: TimeTrack, tags: Tag[], day: string, now: number) {
+  const running = tasks.find((task) => isRunning(task.time))
+  if (running ? isBreakTask(running, tags) : !isRunning(open)) return 0
+  const spans = daySpans(open, day, now)
+  for (const task of tasks) if (!isBreakTask(task, tags)) spans.push(...daySpans(task.time, day, now))
+  // Back from now, latest end first, through every session joined to the next by less than a break.
+  spans.sort((a, b) => b.end - a.end)
+  let start = now
+  for (const span of spans) {
+    if (start - span.end >= BREAK_GAP_SECONDS * 1000) break
+    start = Math.min(start, span.start)
+  }
+  return (now - start) / 1000
 }

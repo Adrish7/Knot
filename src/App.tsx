@@ -1,5 +1,5 @@
-import { CalendarDays, CheckCircle2, CircleHelp, FolderOpen, Inbox, Maximize2, MoonStar, Pencil, Search, Star, Sun, Timer, Trash2 } from 'lucide-react'
-import { Activity, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { CalendarDays, CheckCircle2, FolderOpen, Inbox, Maximize2, Pencil, Search, Star, Sun, Timer, Trash2 } from 'lucide-react'
+import { Activity, useEffect, useMemo, useRef, useState } from 'react'
 import { Board } from './components/Board'
 import { CalendarPage } from './components/CalendarPage'
 import { Completed } from './components/Completed'
@@ -9,7 +9,6 @@ import { Sidebar } from './components/Sidebar'
 import { StopwatchPage } from './components/StopwatchPage'
 import { TaskPage } from './components/TaskPage'
 import { TaskPanel } from './components/TaskPanel'
-import { Tour, WHATS_NEW } from './components/Tour'
 import { ListRing, listProgress } from './components/ListRing'
 import { TagsContext, type TagsApi } from './components/Tags'
 import { Trash } from './components/Trash'
@@ -20,14 +19,9 @@ import { useActivity } from './activity'
 import { useNow } from './useNow'
 import { copyPage, pageText, samePage, setSubtaskDateIn, subtasksOf, toggleSubtaskIn } from './page'
 import { useUpdate } from './useUpdate'
-import { KEEPSAKES, SANCTUARY_TOUR, raisedMarks, sanctuaryStats } from './sanctuary'
 import { dayBalance, sortTags } from './tags'
 import { emptyTrack, formatSpent, isRunning, mergeTracks, pauseTrack, setTotalSeconds, startTrack, totalSeconds } from './time'
 import type { DeletedTask, FocusStatus, KnotData, Tag, Task, TaskList, ThemeMode, TimeTrack, ViewId } from './types'
-
-// The Sanctuary's page, scene and wood chrome load the first time it opens, so with it turned off
-// (Settings) none of it is fetched, parsed or drawn.
-const SanctuaryPage = lazy(() => import('./components/sanctuary/SanctuaryPage').then((module) => ({ default: module.SanctuaryPage })))
 
 const STORAGE_KEY = 'knot.desktop.data'
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -253,44 +247,6 @@ function App() {
     return () => { if (awake) window.knot?.keepAwake?.(false).catch(() => {}) }
   }, [anyRunning, selectedView, pageView, hidden])
 
-  // The Sanctuary's figures follow the clock while a stopwatch runs (the lanterns fill as you work).
-  // Turned off, nothing of it is worked out.
-  const sanctuaryOn = data.preferences.sanctuary
-  const sanctuaryNow = useNow(sanctuaryOn && anyRunning, 30_000)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const sanctuary = useMemo(() => sanctuaryOn ? sanctuaryStats(data, sanctuaryNow) : null, [sanctuaryOn, data, sanctuaryNow, clockTick])
-  useEffect(() => {
-    if (!hydrated || !sanctuary) return
-    const raised = raisedMarks(data.sanctuary, sanctuary)
-    if (raised) setData((current) => ({ ...current, sanctuary: { ...current.sanctuary, bestGrowth: Math.max(current.sanctuary.bestGrowth, raised.bestGrowth), bestEarned: Math.max(current.sanctuary.bestEarned, raised.bestEarned) } }))
-  }, [hydrated, sanctuary, data.sanctuary])
-
-  const buyKeepsake = (id: string) => {
-    const keepsake = KEEPSAKES.find((item) => item.id === id)
-    if (!keepsake || !sanctuary || data.sanctuary.keepsakes.includes(id) || sanctuary.balance < keepsake.price) return false
-    setData((current) => ({ ...current, sanctuary: { ...current.sanctuary, keepsakes: [...current.sanctuary.keepsakes, id], spent: current.sanctuary.spent + keepsake.price } }))
-    return true
-  }
-  // Hearth's face in the sidebar opens the Sanctuary; while it is open, a click pokes the Hearth in the scene.
-  const [hearthPoke, setHearthPoke] = useState(0)
-
-  // The What's new walkthrough: once after updating, and again from Settings or the Sanctuary.
-  const [tour, setTour] = useState<{ step: number; returnTo: ViewId } | null>(null)
-  const openTour = () => setTour({ step: 0, returnTo: selectedView })
-  const closeTour = () => {
-    if (tour) setSelectedView(tour.returnTo)
-    setTour(null)
-    markTourSeen(SANCTUARY_TOUR)
-  }
-  useEffect(() => {
-    if (!hydrated || !data.preferences.sanctuary || data.sanctuary.tourSeen.includes(SANCTUARY_TOUR)) return
-    const timer = window.setTimeout(() => setTour((current) => current ?? { step: 0, returnTo: selectedView }), 700)
-    return () => window.clearTimeout(timer)
-    // Only once the saved data is in.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated])
-  const markTourSeen = (id: string) => setData((current) => current.sanctuary.tourSeen.includes(id) ? current : { ...current, sanctuary: { ...current.sanctuary, tourSeen: [...current.sanctuary.tourSeen, id] } })
-
   // Full screen asks for the whole screen (in Knot, the window's own full screen); leaving that
   // any way at all (Esc, the green button, ⌃⌘F) leaves the full-screen stopwatch too. A window
   // that was already full screen stays so.
@@ -320,7 +276,7 @@ function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (stopwatchFull) return // the full-screen stopwatch takes its own keys
       if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey && !event.altKey && selectedView === 'stopwatch' && !query.trim()
-        && !isTyping(event.target) && !createListOpen && !renameList && !confirmAction && !tour && !pageView) {
+        && !isTyping(event.target) && !createListOpen && !renameList && !confirmAction && !pageView) {
         event.preventDefault()
         enterStopwatchFull()
         return
@@ -348,7 +304,7 @@ function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [confirmAction, createListOpen, data.lists, listMenu, pageView, query, quickAddListId, renameList, selectedTaskId, selectedView, stopwatchFull, tour])
+  }, [confirmAction, createListOpen, data.lists, listMenu, pageView, query, quickAddListId, renameList, selectedTaskId, selectedView, stopwatchFull])
 
   const sortedLists = useMemo(() => [...data.lists].sort((a, b) => a.sortOrder - b.sortOrder), [data.lists])
   const sortedTags = useMemo(() => sortTags(data.tags), [data.tags])
@@ -417,7 +373,6 @@ function App() {
     if (stopwatchFull && (selectedView !== 'stopwatch' || searching)) exitStopwatchFull()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopwatchFull, selectedView, searching])
-  const sanctuaryOpen = sanctuaryOn && selectedView === 'sanctuary' && !searching
   const activeListId = selectedView.startsWith('list:') ? selectedView.slice(5) : null
   const activeList = sortedLists.find((list) => list.id === activeListId)
 
@@ -429,7 +384,6 @@ function App() {
     if (selectedView === 'today') return { title: 'Today', icon: <Sun />, color: 'var(--c-today)', subline: longDate.format(todayDate()), mode: 'smart' }
     if (selectedView === 'calendar') return { title: 'Calendar', icon: <CalendarDays />, color: 'var(--c-calendar)', subline: openTasksLabel(data.tasks.filter((task) => !task.completed).length), mode: 'smart' }
     if (selectedView === 'starred') return { title: 'Starred', icon: <Star fill="currentColor" />, color: 'var(--c-starred)', mode: 'smart' }
-    if (selectedView === 'sanctuary') return { title: 'Sanctuary', icon: <MoonStar />, color: 'var(--c-sanctuary)', mode: 'smart' }
     if (selectedView === 'stopwatch') {
       // Working time only; breaks (between sessions, and on break-tagged tasks) are given apart.
       const day = dayBalance(data.tasks, data.stopwatch, data.tags, todayKey(), headerNow)
@@ -914,16 +868,6 @@ function App() {
     })
   }
 
-  // Off: the Sanctuary leaves the sidebar, Hearth and Cinder go, and none of it is loaded or worked
-  // out. Nothing is lost; it is all derived from focus time, so turning it back on picks up as before.
-  const setSanctuaryOn = (on: boolean) => {
-    if (on === data.preferences.sanctuary) return
-    updatePreferences({ sanctuary: on })
-    if (!on && selectedView === 'sanctuary') setSelectedView('today')
-    if (!on) setTour(null)
-    showToast(on ? 'Sanctuary turned on' : 'Sanctuary turned off')
-  }
-
   const setTheme = (theme: ThemeMode) => {
     if (theme === data.preferences.theme) return
     updatePreferences({ theme })
@@ -1007,15 +951,12 @@ function App() {
         showSort={page.mode !== 'smart' || selectedView === 'today' || selectedView === 'starred'}
         onSort={(sortMode) => updatePreferences({ sortMode })}
         onRenameTitle={!searching && activeList ? (name) => renameListById(activeList.id, name) : undefined}
-        aside={sanctuaryOpen ? <>
-          <button className="icon-button" onClick={openTour} title="What’s new" aria-label="What’s new"><CircleHelp size={16} /></button>
-        </> : selectedView === 'stopwatch' && !searching ? (
+        aside={selectedView === 'stopwatch' && !searching ? (
           <button className="topbar-button" onClick={enterStopwatchFull} title="Show only the stopwatch, filling the screen (F)"><Maximize2 size={14} /><span>Full screen</span></button>
         ) : undefined}
       />
       {selectedView === 'completed' ? <Completed tasks={completedTasks} lists={sortedLists} onOpen={openTask} onReopen={(taskId) => completeTask(taskId, false)} onDelete={deleteTask} onSetTimeSpent={adjustStopwatch} onStopwatch={openStopwatchFor} onClear={clearCompleted} />
         : selectedView === 'trash' ? <Trash entries={data.trash} onRestore={restoreTask} onPurge={purgeTask} onEmpty={emptyTrash} />
-        : sanctuaryOpen && sanctuary ? <Suspense fallback={<div className="sanctuary-page" />}><SanctuaryPage stats={sanctuary} state={data.sanctuary} cinderAway={anyRunning} onBuy={buyKeepsake} poke={hearthPoke} /></Suspense>
         : selectedView === 'stopwatch' && !searching ? <StopwatchPage
           tasks={data.tasks}
           lists={sortedLists}
@@ -1032,7 +973,6 @@ function App() {
           onSetTags={(taskId, tagIds) => updateTask(taskId, { tagIds })}
           onSetDone={setDoneToday}
           onReorder={reorderStopwatch}
-          buddies={sanctuaryOn}
           fullScreen={stopwatchFull}
           onExitFullScreen={exitStopwatchFull}
         />
@@ -1089,7 +1029,7 @@ function App() {
   return (
     <TagsContext.Provider value={tagsApi}>
       <div
-        className={`app-shell ${data.preferences.sidebarCollapsed ? 'sidebar-collapsed' : ''} ${activeList ? 'is-accented' : ''} ${sanctuaryOpen ? 'is-sanctuary' : ''}`}
+        className={`app-shell ${data.preferences.sidebarCollapsed ? 'sidebar-collapsed' : ''} ${activeList ? 'is-accented' : ''}`}
         style={activeList ? { '--list-accent': activeList.color } as React.CSSProperties : undefined}
         onMouseDown={() => listMenu && setListMenu(null)}
       >
@@ -1119,11 +1059,6 @@ function App() {
           onImport={window.knot ? importData : undefined}
           updates={updates}
           onShowUpdate={() => setUpdateOpen(true)}
-          buddy={sanctuary ? { state: sanctuary.energyState, stage: sanctuary.growth.stage.id, here: sanctuaryOpen } : null}
-          sanctuaryOn={sanctuaryOn}
-          onSanctuary={setSanctuaryOn}
-          onBuddy={() => { if (sanctuaryOpen) setHearthPoke((n) => n + 1); else { setSelectedView('sanctuary'); setQuery(''); setQuickAddListId(null); setPageView(null) } }}
-          onShowWhatsNew={openTour}
         />
         <section className="workspace">
           <UpdateNotice updates={updates} open={updateOpen} onOpen={setUpdateOpen} stopwatchRunning={anyRunning} />
@@ -1165,8 +1100,6 @@ function App() {
             <button role="menuitem" className="danger" onClick={() => deleteList(listMenu.list)}><Trash2 size={14} />Delete list</button>
           </div>
         )}
-
-        {tour && <Tour steps={WHATS_NEW} step={tour.step} onStep={(step) => setTour((current) => current && { ...current, step })} onClose={closeTour} onView={(view) => { setSelectedView(view); setQuery(''); setPageView(null) }} />}
 
         {toast && <div className="toast"><CheckCircle2 size={16} />{toast}</div>}
       </div>

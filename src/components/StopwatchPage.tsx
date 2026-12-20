@@ -1,12 +1,10 @@
 import { ArrowRight, Check, ChevronDown, Pause, Pencil, Play, RotateCcw, Timer } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { sortStopwatch } from '../data'
 import { dayKeyOf, isForToday, todayKey } from '../format'
-import { focusCompanion, hoursMinutes } from '../sanctuary'
-import { breakTagOf, dayBalance, isBreakTask } from '../tags'
+import { LONG_WORK_SECONDS, breakTagOf, dayBalance, isBreakTask, unbrokenWork } from '../tags'
 import { daySeconds, daySpans, formatClock, formatSpent, hasTime, isRunning, totalSeconds } from '../time'
 import { useNow } from '../useNow'
-import { Cinder } from './Cinder'
 import { DayTimeline, type TimelineSpan } from './DayTimeline'
 import { InkFace } from './ink/InkFace'
 import { QuickAdd } from './QuickAdd'
@@ -31,7 +29,6 @@ interface StopwatchPageProps {
   onSetTags: (taskId: string, tagIds: string[]) => void
   onSetDone: (taskId: string, done: boolean) => void // done for today
   onReorder: (taskIds: string[]) => void // the Today rows in their new order
-  buddies: boolean // Cinder stands beside the basin; off with the Sanctuary
   fullScreen: boolean // only the face, filling the screen
   onExitFullScreen: () => void
 }
@@ -40,7 +37,7 @@ const OPEN_COLOR = 'var(--c-timer)'
 const OPEN_VALUE = '__open' // the open stopwatch in the change-task <select>
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
-export function StopwatchPage({ tasks, lists, open, target, onTarget, onStart, onPause, onReset, onAdjust, onMoveOpenToTask, onOpenTask, onAddTask, onSetTags, onSetDone, onReorder, buddies, fullScreen, onExitFullScreen }: StopwatchPageProps) {
+export function StopwatchPage({ tasks, lists, open, target, onTarget, onStart, onPause, onReset, onAdjust, onMoveOpenToTask, onOpenTask, onAddTask, onSetTags, onSetDone, onReorder, fullScreen, onExitFullScreen }: StopwatchPageProps) {
   const { tags } = useTags()
   const [adding, setAdding] = useState(false)
   const [dragged, setDragged] = useState<string | null>(null)
@@ -99,43 +96,13 @@ export function StopwatchPage({ tasks, lists, open, target, onTarget, onStart, o
     .filter((entry) => entry.seconds >= 60)
   const onBreak = targetTask !== null && running && isBreakTask(targetTask, tags)
 
-  // Cinder, the focus companion. A break taken from its offer lasts until work starts again;
-  // "Keep going" hides the offer for 25 minutes.
+  // A long stretch of work without a break gets a quiet offer of one. A break taken from it lasts
+  // until work starts again; "Keep going" hides the offer for 25 minutes.
   const [resting, setResting] = useState<{ target: string | null; since: number } | null>(null)
   const [laterUntil, setLaterUntil] = useState(0)
-  const [cheerUntil, setCheerUntil] = useState(0)
   useEffect(() => { if (anyRunning) setResting(null) }, [anyRunning])
-  const companion = focusCompanion(tasks, open, tags, now, resting !== null)
-  const doneToday = tasks.filter((task) => task.focusStatus[today] === 'done' || (task.completedAt !== null && task.completed && dayKeyOf(new Date(task.completedAt)) === today)).length
-  const lastDone = useRef(doneToday)
-  useEffect(() => {
-    if (doneToday > lastDone.current) setCheerUntil(Date.now() + 1600)
-    lastDone.current = doneToday
-  }, [doneToday])
-  useEffect(() => {
-    if (cheerUntil <= Date.now()) return
-    const timer = window.setTimeout(() => setCheerUntil(0), cheerUntil - Date.now())
-    return () => window.clearTimeout(timer)
-  }, [cheerUntil])
-  const pose = cheerUntil > now ? 'cheer' : companion.mood
-  // A click on Cinder: a short cheer while it is up, and one plain line about the stretch.
-  const [cinderSays, setCinderSays] = useState<string | null>(null)
-  const quietTimer = useRef(0)
-  useEffect(() => () => clearTimeout(quietTimer.current), [])
-  const pokeCinder = () => {
-    const mood = companion.mood
-    let line: string
-    if (mood === 'asleep') line = 'Asleep until a stopwatch runs'
-    else if (mood === 'break') line = resting ? `On a break since ${clockTime.format(resting.since)}` : 'On a break'
-    else if (!anyRunning) line = 'Paused'
-    else if (companion.unbrokenSeconds < 60) line = 'Just started'
-    else line = `${hoursMinutes(Math.floor(companion.unbrokenSeconds / 60))} without a break`
-    if (mood !== 'asleep' && mood !== 'break') setCheerUntil((until) => Math.max(until, Date.now() + 900))
-    setCinderSays(line)
-    clearTimeout(quietTimer.current)
-    quietTimer.current = window.setTimeout(() => setCinderSays(null), 2400)
-  }
-  const offerBreak = companion.mood === 'tired' && now >= laterUntil
+  const unbroken = unbrokenWork(tasks, open, tags, today, now)
+  const offerBreak = unbroken >= LONG_WORK_SECONDS && now >= laterUntil
   const runningTarget = tasks.find((task) => isRunning(task.time))?.id ?? (isRunning(open) ? null : undefined)
   const takeBreak = () => {
     if (runningTarget === undefined) return
@@ -309,10 +276,9 @@ export function StopwatchPage({ tasks, lists, open, target, onTarget, onStart, o
                 </>
               )}
           </div>
-          {buddies && <Cinder className="sw-cinder" pose={pose} focus={pose === 'cheer' ? 1 : companion.focus} line={cinderSays} onPoke={pokeCinder} data-tour="cinder" />}
           {offerBreak && (
             <div className="sw-break-note" role="status">
-              {Math.round(companion.unbrokenSeconds / 60)} min without a break.
+              {Math.round(unbroken / 60)} min without a break.
               <button onClick={takeBreak}>Take a 5 min break</button>
               <button className="is-later" onClick={() => setLaterUntil(Date.now() + 25 * 60_000)}>Keep going</button>
             </div>

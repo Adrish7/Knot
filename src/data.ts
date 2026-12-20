@@ -1,5 +1,4 @@
 import { dateKey, dayKeyOf, todayDate, todayKey } from './format'
-import { emptySanctuary, normalizeSanctuary } from './sanctuary'
 import { emptyTrack, isRunning, pauseTrack, runningSince } from './time'
 import type { DeletedTask, FocusStatus, KnotData, PageLine, Preferences, Recurrence, SortMode, Tag, Task, TaskList, ThemeMode, TimeSession, TimeTrack } from './types'
 
@@ -24,7 +23,6 @@ export function createDefaultPreferences(): Preferences {
     sortMode: 'manual',
     sidebarCollapsed: false,
     launchAtLogin: false,
-    sanctuary: true,
   }
 }
 
@@ -159,7 +157,6 @@ export function createSeedData(): KnotData {
     tags: createDefaultTags(),
     trash: [],
     stopwatch: emptyTrack(),
-    sanctuary: emptySanctuary(),
     preferences: createDefaultPreferences(),
   }
 }
@@ -250,13 +247,11 @@ export function normalizeData(value: unknown): KnotData | null {
     tasks: settledTasks,
     trash: settledTrash,
     stopwatch,
-    sanctuary: normalizeSanctuary(value.sanctuary),
     preferences: {
       theme: oneOf(themes, preferences.theme, defaults.theme),
       sortMode: oneOf(sortModes, preferences.sortMode, defaults.sortMode),
       sidebarCollapsed: typeof preferences.sidebarCollapsed === 'boolean' ? preferences.sidebarCollapsed : defaults.sidebarCollapsed,
       launchAtLogin: typeof preferences.launchAtLogin === 'boolean' ? preferences.launchAtLogin : defaults.launchAtLogin,
-      sanctuary: typeof preferences.sanctuary === 'boolean' ? preferences.sanctuary : defaults.sanctuary,
     },
   }
 }

@@ -33,7 +33,6 @@
   --c-done: #2aa04f;
   --c-trash: #8e8e93;
   --c-timer: #0f9d8f;
-  --c-sanctuary: #c9548f;
   --danger: #e5484d;
   --on-accent: #ffffff;
 
@@ -84,7 +83,6 @@
   --c-done: #3fca6a;
   --c-trash: #98989f;
   --c-timer: #2dd4bf;
-  --c-sanctuary: #ea88bb;
   --danger: #ff6369;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.25);
@@ -883,7 +881,7 @@ button.cal-day-time-row:hover { background: var(--surface-2); }
   .sidebar .sidebar-footer-actions { flex-direction: column; }
   .sidebar .new-list-button { padding: 0; width: 28px; justify-content: center; }
   /* The rail looks like the collapsed sidebar; its toggle has nothing to open at this width. */
-  .sidebar .sidebar-top .icon-button, .sidebar .hearth-badge { display: none; }
+  .sidebar .sidebar-top .icon-button { display: none; }
   .sidebar .list-ring { width: 18px; height: 18px; }
   .sidebar .page-nav-row { justify-content: center; padding: 0; height: 30px; }
   .sidebar .settings-popover { right: auto; left: 0; width: 236px; transform-origin: bottom left; }
@@ -973,6 +971,11 @@ button.cal-day-time-row:hover { background: var(--surface-2); }
 .sw-link:hover, .sw-select:hover, .sw-select:focus-within { color: var(--text); background: var(--surface-2); }
 .sw-select > span { display: inline-flex; align-items: center; gap: 5px; }
 .sw-select select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+/* The offer of a break: a plain line under the controls. */
+.sw-break-note { display: inline-flex; align-items: center; gap: 6px; height: 20px; margin-top: -8px; color: var(--text-2); font-size: 13px; line-height: 20px; animation: popIn 220ms var(--ease); }
+.sw-break-note button { height: 22px; padding: 0 7px; border-radius: var(--r-control); color: var(--accent); font-weight: 500; }
+.sw-break-note button:hover { background: var(--accent-soft); }
+.sw-break-note button.is-later { color: inherit; font-weight: 400; }
 
 /* Full screen: the face alone on the page ground, as large as the screen allows, its readout scaled
    with it. The bar sits in the margin under it; while the stopwatch runs and the pointer rests it
@@ -1076,28 +1079,9 @@ button.cal-day-time-row:hover { background: var(--surface-2); }
   .sw-tip { animation: none; }
 }
 
-/* Sidebar foot: Time today and Hearth's badge, which opens the Sanctuary. */
-.sidebar-total-row { position: relative; display: flex; align-items: center; }
-.sidebar-total-row .sidebar-total { flex: 1; min-width: 0; }
-.sidebar-total-row .sidebar-total .nav-count { margin-right: 34px; }
-.hearth-badge { position: absolute; right: 8px; top: 50%; width: 28px; height: 28px; margin-top: -14px; overflow: hidden; border-radius: 50%; background: color-mix(in srgb, var(--c-sanctuary) 10%, var(--surface-2)); box-shadow: inset 0 0 0 0.5px var(--border-strong); transition: transform 160ms var(--ease), box-shadow 160ms var(--ease); }
-.hearth-badge:hover { transform: scale(1.06); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-sanctuary) 60%, transparent); }
-.hearth-badge img { position: absolute; max-width: none; opacity: 0; transition: opacity 500ms var(--ease); pointer-events: none; }
-.hearth-badge img.is-on { opacity: 1; }
-.hearth-badge.is-asleep img { filter: saturate(0.85) brightness(0.92); }
-.hearth-badge.is-cheer { animation: hearth-badge-bounce 700ms var(--ease) 1; }
-@keyframes hearth-badge-bounce { 30% { transform: translateY(-3px); } 60% { transform: translateY(1px); } }
-/* A click bounces it and runs a ring out from the circle (an outline, since the badge clips its
-   overflow): amber while the Sanctuary's chrome is on, the Sanctuary's colour elsewhere. */
-.hearth-badge.is-poked { animation: hearth-badge-bounce 700ms var(--ease) 1, hearth-badge-ring 700ms var(--ease) 1; outline: 1.5px solid transparent; }
-@keyframes hearth-badge-ring { 0% { outline-offset: 0; outline-color: color-mix(in srgb, var(--c-sanctuary) 75%, transparent); } 100% { outline-offset: 8px; outline-color: transparent; } }
-.app-shell.is-sanctuary .hearth-badge.is-poked { animation-name: hearth-badge-bounce, hearth-badge-ring-amber; }
-@keyframes hearth-badge-ring-amber { 0% { outline-offset: 0; outline-color: rgba(255, 196, 107, .8); } 100% { outline-offset: 8px; outline-color: transparent; } }
-.sidebar.is-collapsed .hearth-badge { display: none; }
 @media (prefers-reduced-motion: reduce) { .update-icon.is-busy svg { animation: none; opacity: 0.5; } .update-pill, .sw-full { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .hearth-badge, .hearth-badge img, .app-shell .hearth-badge.is-poked { transition: none; animation: none; } }
 
 /* While another app is in front, the loops that run on their own hold still (src/activity.ts). Last in
    the file so it wins over each loop's own `animation` shorthand. */
-:root.is-away :is(.run-dot, .update-icon.is-busy svg, .cinder-rig, .cinder-halo, .cinder-steam),
+:root.is-away :is(.run-dot, .update-icon.is-busy svg),
 :root.is-away .sw-band-cap::after, :root.is-away .sw-row-dot::after { animation-play-state: paused; }

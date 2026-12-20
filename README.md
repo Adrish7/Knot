@@ -52,9 +52,7 @@ Your tasks are kept either way. They live in your Application Support folder, no
 - Due date and time, reminders, recurrence, and time spent
 - A stopwatch for any task, plus an open stopwatch, with a day timeline of your sessions and per-day totals in the calendar
 - A full-screen stopwatch that shows only the timer, filling the screen: click **Full screen** on the Stopwatch page or press F. Space starts and pauses, Esc leaves
-- The Sanctuary: a painted tree hollow that fills with your focus time. Five lanterns light up over a 6 hour day, Hearth grows over the long run, and glimmers buy keepsakes for the hollow
-- Two buddies: Hearth keeps the hollow, and Cinder sits beside the stopwatch and offers a break after 50 minutes without one. Click either of them
-- Settings has a switch for the Sanctuary and buddies. Turned off, none of it is loaded, so Knot does less work
+- An offer of a break on the Stopwatch page after 50 minutes of work without one
 - Tags such as Productive, Break and Relaxing, with time on break-tagged tasks counted as breaks rather than work
 - Mark tasks done for the day from the stopwatch's Today list, and drag that list into any order
 - Drag to reorder tasks; manual, due-date, or starred-first sorting
