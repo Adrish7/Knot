@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs Knot's connector for Claude with the Node inside Knot, so nothing else has to be installed.
+# In the app this file is Knot.app/Contents/Resources/knot-mcp.
+resources=$(cd "$(dirname "$0")" && pwd)
+ELECTRON_RUN_AS_NODE=1 exec "$resources/../MacOS/Knot" "$resources/app.asar/dist/mcp/server.cjs"

@@ -21,6 +21,13 @@ export interface InstallResult {
   message?: string
 }
 
+export interface ClaudeStatus {
+  supported: boolean // false in development, where there is no connector to point Claude at
+  connected: boolean
+}
+
+export type AssistantAnswer = { result: unknown } | { error: string }
+
 declare global {
   interface Window {
     knot?: {
@@ -35,6 +42,9 @@ declare global {
       setTheme: (theme: ThemeMode) => Promise<boolean>
       setLaunchAtLogin: (enabled: boolean) => Promise<boolean>
       keepAwake?: (enabled: boolean) => Promise<boolean>
+      claudeStatus: () => Promise<ClaudeStatus>
+      connectClaude: (enabled: boolean) => Promise<{ ok: boolean; connected: boolean; message: string }>
+      onAssistantCall: (answer: (tool: string, args: unknown) => AssistantAnswer) => () => void
       version: () => Promise<string>
       checkForUpdate: (force?: boolean) => Promise<AvailableUpdate | null>
       installUpdate: () => Promise<InstallResult>

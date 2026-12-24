@@ -42,6 +42,24 @@ Versions before 1.4.0 have no update button. Update those once by hand: download
 
 Your tasks are kept either way. They live in your Application Support folder, not inside the app.
 
+## Connect to Claude
+
+Knot can let [Claude](https://claude.ai/download) read and change your tasks when you ask it to: "add these to my Errands list", "what's overdue?", "plan my week". It works with the Claude app for Mac and with Claude Code, through a connector (an MCP server) inside Knot.
+
+1. In Knot, click the settings button at the bottom of the sidebar and turn on **Connect to Claude**.
+2. Quit Claude and open it again. In Claude Code, start a new session.
+3. Ask Claude something about your tasks. It asks your permission before it first uses each of Knot's tools.
+
+Claude can add, change, complete, delete and restore tasks, edit their notes and subtasks, manage lists and tags, put tasks in order, run the stopwatch and log time. Its changes show in Knot straight away. Tasks and lists it deletes go to Recently deleted, and it can't empty that. If Knot isn't open, it opens in the background when Claude needs it.
+
+The connector talks to Knot on your Mac only, not over the network. What Claude reads from Knot becomes part of your conversation, so it is sent to Anthropic like anything else you tell Claude. Turn the switch off to disconnect.
+
+If your copy of Claude Code isn't found, connect it yourself:
+
+```bash
+claude mcp add --scope user knot /Applications/Knot.app/Contents/Resources/knot-mcp
+```
+
 ## Knot on your iPhone
 
 Knot can also run on your iPhone, as a web app on the Home Screen, and stay in step with your Mac. Changes made on either show on the other in about a second when both are open. If one is off, it catches up when it opens. Reminders reach the phone with the Mac off.
@@ -74,6 +92,7 @@ The two meet at a small server that you run on your own free Cloudflare account.
 - Keyboard shortcuts: `⌘K` to search, `⌘N` for a new task
 - Data saved as JSON in `~/Library/Application Support/Knot`, with a backup of the previous save and a daily copy for the last 7 days in the `Backups` folder
 - Export and import your data from Settings, for example to move to a new Mac
+- Works with Claude: ask it to add, find, plan or tidy your tasks ([how to connect](#connect-to-claude))
 - Updates itself from GitHub Releases with one click. Unless you set up [your iPhone](#knot-on-your-iphone), the update check is the only thing Knot sends over the network.
 
 ## Build from source
@@ -89,6 +108,8 @@ npm run dist       # builds release/Knot-mac-arm64.dmg
 ```
 
 The phone app lives in `phone/`, the server in `server/`, and what keeps them in step in `src/sync/`. `npm test` checks the merging, and `npm run test:sync` runs it against a server on your machine.
+
+The connector for Claude lives in `mcp/`: `tools.ts` describes the tools, and `server.ts` passes calls to the running app, where `src/assistant.ts` carries them out. `npm run mcp:check` checks that the built connector starts.
 
 `npm run typecheck` checks types and `npm run package` builds an unpacked `.app` in `release/`.
 

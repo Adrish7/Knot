@@ -1,5 +1,6 @@
 import { CalendarDays, CheckCircle2, FolderOpen, Inbox, Maximize2, Pencil, Search, Star, Sun, Timer, Trash2 } from 'lucide-react'
-import { Activity, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Board } from './components/Board'
 import { CalendarPage } from './components/CalendarPage'
 import { Completed } from './components/Completed'
@@ -14,19 +15,23 @@ import { ListRing, listProgress } from './components/ListRing'
 import { TagsContext, type TagsApi } from './components/Tags'
 import { Trash } from './components/Trash'
 import { UpdateNotice } from './components/UpdateNotice'
-import { createSeedData, createTask, nextOccurrence, normalizeData, palette, sortFocusDay, sortStarred, uid } from './data'
-import { dateKey, dayKeyOf, isForToday, parseDateKey, todayDate, todayKey } from './format'
+import { endSortOrder, makeTrashEntry, markDoneToday, markFocusDay, moveTaskTo, newTaskSortOrder, patchTask, placeFocus, removeFocusDay, removeListFrom, removeTagFrom, restoreFromTrash, setCompleted, startOn, trackOf, trashTask, withTrack } from './actions'
+import { runTool } from './assistant'
+import { createSeedData, createTask, normalizeData, palette, sortFocusDay, sortStarred, uid } from './data'
+import { isForToday, todayDate, todayKey } from './format'
 import { useActivity } from './activity'
 import { useNow } from './useNow'
 import { useStore } from './useStore'
 import { useSync, type SyncSetup } from './useSync'
 import { emptyData } from './sync/fields'
 import { isSyncConfig } from './sync/client'
-import { copyPage, pageText, samePage, setSubtaskDateIn, subtasksOf, toggleSubtaskIn } from './page'
+import { copyPage, pageText, setSubtaskDateIn, toggleSubtaskIn } from './page'
+import { useClaude } from './useClaude'
 import { useUpdate } from './useUpdate'
 import { dayBalance, sortTags } from './tags'
-import { emptyTrack, formatSpent, isRunning, mergeTracks, pauseTrack, setTotalSeconds, startTrack, totalSeconds } from './time'
-import type { DeletedTask, FocusStatus, KnotData, Tag, Task, TaskList, ThemeMode, TimeTrack, ViewId } from './types'
+import { emptyTrack, formatSpent, isRunning, mergeTracks, pauseTrack, setTotalSeconds, totalSeconds } from './time'
+import type { AssistantAnswer } from './global'
+import type { FocusStatus, KnotData, Tag, Task, TaskList, ThemeMode, ViewId } from './types'
 
 const STORAGE_KEY = 'knot.desktop.data'
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -41,89 +46,6 @@ interface Page {
 
 function openTasksLabel(count: number) {
   return count === 0 ? 'All done' : `${count} open ${count === 1 ? 'task' : 'tasks'}`
-}
-
-function newTaskSortOrder(tasks: Task[], listId: string) {
-  return tasks.reduce((order, task) => (
-    task.listId === listId && !task.completed
-      ? Math.min(order, task.sortOrder - 1)
-      : order
-  ), 0)
-}
-
-// Every route into the trash goes through here, so a running stopwatch is always stopped.
-function makeTrashEntry(task: Task, lists: TaskList[]): DeletedTask {
-  return { task: { ...task, time: pauseTrack(task.time) }, listName: task.listId === null ? 'Calendar only' : lists.find((list) => list.id === task.listId)?.name ?? 'Untitled list', deletedAt: new Date().toISOString() }
-}
-
-// The next position at the end of a list.
-function endSortOrder(tasks: Task[], listId: string | null) {
-  return tasks.reduce((order, task) => task.listId === listId ? Math.max(order, task.sortOrder + 1) : order, 0)
-}
-
-// Puts a task on `day` (adding it, or moving it there from `fromDay`) at the position in that
-// day's list given by `beforeTaskId` — null appends, undefined keeps the task's current slot.
-// Every task planned on that day then gets an explicit position so the order sticks.
-function placeFocus(current: KnotData, taskId: string, day: string, fromDay: string | null, beforeTaskId: string | null | undefined): KnotData {
-  const moving = current.tasks.find((task) => task.id === taskId)
-  if (!moving) return current
-  let placed = moving
-  if (fromDay && fromDay !== day) {
-    const { [fromDay]: status, ...focusStatus } = moving.focusStatus
-    const { [fromDay]: _order, ...focusOrder } = moving.focusOrder
-    placed = {
-      ...moving,
-      focusDates: [...new Set([...moving.focusDates.filter((item) => item !== fromDay), day])].sort(),
-      focusStatus: status ? { ...focusStatus, [day]: status } : focusStatus,
-      focusOrder,
-    }
-  } else if (!moving.focusDates.includes(day)) {
-    placed = { ...moving, focusDates: [...moving.focusDates, day].sort() }
-  }
-  const ordered = sortFocusDay(current.tasks.filter((task) => task.focusDates.includes(day)), day)
-  const currentIndex = ordered.findIndex((task) => task.id === taskId)
-  const peers = ordered.filter((task) => task.id !== taskId)
-  const rawIndex = beforeTaskId === undefined ? currentIndex : beforeTaskId === null ? peers.length : peers.findIndex((task) => task.id === beforeTaskId)
-  peers.splice(rawIndex < 0 ? peers.length : rawIndex, 0, placed)
-  const orderOf = new Map(peers.map((task, position) => [task.id, position]))
-  return {
-    ...current,
-    tasks: current.tasks.map((task) => {
-      const next = task.id === taskId ? placed : task
-      const position = orderOf.get(next.id)
-      return position === undefined ? next : { ...next, focusOrder: { ...next.focusOrder, [day]: position } }
-    }),
-  }
-}
-
-// Calendar days from one date to a later one, whatever the clocks did in between.
-function daysBetween(from: Date, to: Date) {
-  return Math.round((parseDateKey(dateKey(to)).getTime() - parseDateKey(dateKey(from)).getTime()) / 86_400_000)
-}
-
-// The next occurrence of a repeating task that has just been completed, or null when it doesn't
-// repeat. Tasks with a due date repeat by due date (and reminder, kept the same distance before it);
-// tasks without one repeat by their latest planned day, else their latest subtask's, or today. Occurrences already in the past
-// are skipped, so finishing an overdue task schedules the next one ahead. `at` is when it was
-// completed, so reopening later still finds the copy that completing made.
-// `shiftDays` is how far ahead the copy is, so the days of its subtasks move along with it.
-function nextRepeat(source: Task, at = Date.now()): Pick<Task, 'dueAt' | 'reminderAt' | 'focusDates'> & { shiftDays: number } | null {
-  if (source.recurrence === 'none') return null
-  if (source.dueAt) {
-    let dueAt = nextOccurrence(source.dueAt, source.recurrence)
-    while (dueAt && new Date(dueAt).getTime() <= at) dueAt = nextOccurrence(dueAt, source.recurrence)
-    if (!dueAt) return null
-    const reminderAt = source.reminderAt ? new Date(new Date(source.reminderAt).getTime() + new Date(dueAt).getTime() - new Date(source.dueAt).getTime()).toISOString() : null
-    // A calendar-only task lives on its planned days, so the next one is planned for its due day.
-    return { dueAt, reminderAt, focusDates: source.listId === null ? [dateKey(new Date(dueAt))] : [], shiftDays: daysBetween(new Date(source.dueAt), new Date(dueAt)) }
-  }
-  const atDay = dayKeyOf(new Date(at))
-  const latest = (days: string[]) => [...days].sort().pop()
-  const anchor = parseDateKey(latest(source.focusDates) ?? latest(subtasksOf(source).flatMap((subtask) => subtask.date ?? [])) ?? atDay)
-  anchor.setHours(12)
-  let next = nextOccurrence(anchor.toISOString(), source.recurrence)
-  while (next && dateKey(new Date(next)) <= atDay) next = nextOccurrence(next, source.recurrence)
-  return next ? { dueAt: null, reminderAt: null, focusDates: [dateKey(new Date(next))], shiftDays: daysBetween(anchor, new Date(next)) } : null
 }
 
 // Whether a key press is going into a text field or a menu rather than to the app's shortcuts.
@@ -172,6 +94,7 @@ function App() {
     }, 400)
   })
   const [phoneOpen, setPhoneOpen] = useState(false)
+  const claude = useClaude(showToast)
   const [updateOpen, setUpdateOpen] = useState(false)
   // The Stopwatch page's full screen: only the face, with the window in full screen as well.
   const [stopwatchFull, setStopwatchFull] = useState(false)
@@ -247,6 +170,33 @@ function App() {
     window.addEventListener('beforeunload', saveBeforeClose)
     return () => window.removeEventListener('beforeunload', saveBeforeClose)
   }, [data, hydrated])
+
+  // Claude's calls (assistant.ts). A call works on the newest data, with whatever has just come from
+  // the phone, and its change is on screen before Claude has its answer.
+  const answerCall = (tool: string, args: unknown): AssistantAnswer => {
+    const current = latest.current
+    if (current === unreadData.current) return { error: 'Knot could not read its saved data, so it is showing an empty workspace. Nothing was changed. Ask the user to open Knot.' }
+    try {
+      const outcome = runTool(current, tool, args)
+      if (outcome.data !== current) {
+        flushSync(() => {
+          setData(outcome.data)
+          if (outcome.stopwatch !== undefined) setStopwatchTarget(outcome.stopwatch)
+          if (selectedView.startsWith('list:') && !outcome.data.lists.some((list) => `list:${list.id}` === selectedView)) setSelectedView('all')
+          if (outcome.message) showToast(outcome.message)
+        })
+      }
+      return { result: outcome.result }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  const answerCallRef = useRef(answerCall)
+  useLayoutEffect(() => { answerCallRef.current = answerCall })
+  useEffect(() => {
+    if (!hydrated) return
+    return window.knot?.onAssistantCall((tool, args) => answerCallRef.current(tool, args))
+  }, [hydrated])
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockTick((tick) => tick + 1), 60_000)
@@ -455,12 +405,7 @@ function App() {
     showToast(task.isPage ? 'Page added' : 'Task added')
   }
 
-  // A calendar-only task exists only on its planned days, so losing the last one sends it to
-  // Recently deleted, as it was before the change, so restoring brings its days back.
-  const trashIfDayless = (current: KnotData, original: Task, next: Task): KnotData | null => {
-    if (next.listId !== null || next.focusDates.length > 0) return null
-    return { ...current, tasks: current.tasks.filter((task) => task.id !== original.id), trash: [makeTrashEntry(original, current.lists), ...current.trash] }
-  }
+  // A calendar-only task that loses its last day goes to Recently deleted (actions.ts).
   const announceIfDayless = (taskId: string, remainingDays: (task: Task) => number) => {
     const task = data.tasks.find((item) => item.id === taskId)
     if (!task || task.listId !== null || remainingDays(task) > 0) return
@@ -470,18 +415,7 @@ function App() {
 
   const updateTask = (taskId: string, patch: Partial<Task>) => {
     if (patch.focusDates) announceIfDayless(taskId, () => patch.focusDates!.length)
-    setData((current) => {
-      const task = current.tasks.find((item) => item.id === taskId)
-      if (!task) return current
-      const next = { ...task, ...patch }
-      const trashed = trashIfDayless(current, task, next)
-      if (trashed) return trashed
-      if (patch.focusDates && !patch.focusStatus) {
-        next.focusStatus = Object.fromEntries(Object.entries(next.focusStatus).filter(([day]) => next.focusDates.includes(day)))
-      }
-      if (patch.starred === false) next.starredOrder = null
-      return { ...current, tasks: current.tasks.map((item) => item.id === taskId ? next : item) }
-    })
+    setData((current) => patchTask(current, taskId, patch))
   }
 
   const toggleStar = (taskId: string) => {
@@ -510,14 +444,8 @@ function App() {
   const removeTag = (tagId: string) => {
     const tag = data.tags.find((item) => item.id === tagId)
     if (!tag || tag.isBreak) return
-    const strip = (task: Task) => task.tagIds.includes(tagId) ? { ...task, tagIds: task.tagIds.filter((id) => id !== tagId) } : task
     const run = () => {
-      setData((current) => ({
-        ...current,
-        tags: current.tags.filter((item) => item.id !== tagId),
-        tasks: current.tasks.map(strip),
-        trash: current.trash.map((entry) => ({ ...entry, task: strip(entry.task) })),
-      }))
+      setData((current) => removeTagFrom(current, tagId))
       showToast(`${tag.name} deleted`)
     }
     const used = data.tasks.filter((task) => task.tagIds.includes(tagId)).length
@@ -532,26 +460,11 @@ function App() {
   const tagsApi: TagsApi = { tags: sortedTags, create: createTag, update: updateTag, remove: removeTag }
 
   // ----- Stopwatches. A target is a task id, or null for the open stopwatch. Only one runs at a time.
-  const trackOf = (current: KnotData, target: string | null) => target === null ? current.stopwatch : current.tasks.find((task) => task.id === target)?.time ?? null
-  const withTrack = (current: KnotData, target: string | null, change: (track: TimeTrack) => TimeTrack): KnotData => {
-    if (target === null) return { ...current, stopwatch: change(current.stopwatch) }
-    return { ...current, tasks: current.tasks.map((task) => task.id === target ? { ...task, time: change(task.time) } : task) }
-  }
-  const pauseAll = (current: KnotData, now: number): KnotData => ({
-    ...current,
-    stopwatch: pauseTrack(current.stopwatch, now),
-    tasks: current.tasks.map((task) => isRunning(task.time) ? { ...task, time: pauseTrack(task.time, now) } : task),
-  })
   const stopwatchName = (target: string | null) => target === null ? 'the open stopwatch' : `“${data.tasks.find((task) => task.id === target)?.title ?? 'task'}”`
 
   const startStopwatch = (target: string | null) => {
     const now = Date.now()
-    // Already running: leave the session alone rather than closing and reopening it.
-    setData((current) => {
-      const track = trackOf(current, target)
-      if (!track || isRunning(track)) return current
-      return withTrack(pauseAll(current, now), target, (running) => startTrack(running, now))
-    })
+    setData((current) => startOn(current, target, now))
     setStopwatchTarget(target)
   }
   const pauseStopwatch = (target: string | null) => {
@@ -658,45 +571,19 @@ function App() {
 
   const removeFocusDate = (taskId: string, day: string) => {
     announceIfDayless(taskId, (task) => task.focusDates.filter((item) => item !== day).length)
-    setData((current) => {
-      const task = current.tasks.find((item) => item.id === taskId)
-      if (!task) return current
-      const focusDates = task.focusDates.filter((item) => item !== day)
-      const trashed = trashIfDayless(current, task, { ...task, focusDates })
-      if (trashed) return trashed
-      const { [day]: _removedStatus, ...focusStatus } = task.focusStatus
-      const { [day]: _removedOrder, ...focusOrder } = task.focusOrder
-      return { ...current, tasks: current.tasks.map((item) => item.id === taskId ? { ...task, focusDates, focusStatus, focusOrder } : item) }
-    })
+    setData((current) => removeFocusDay(current, taskId, day))
   }
 
-  const setFocusStatus = (taskId: string, day: string, status: FocusStatus | null) => setData((current) => ({
-    ...current,
-    tasks: current.tasks.map((task) => {
-      if (task.id !== taskId) return task
-      const { [day]: _removed, ...focusStatus } = task.focusStatus
-      return { ...task, focusStatus: status ? { ...focusStatus, [day]: status } : focusStatus }
-    }),
-  }))
+  const setFocusStatus = (taskId: string, day: string, status: FocusStatus | null) => setData((current) => markFocusDay(current, taskId, day, status))
 
   // The Stopwatch page's check: done for today, the same as ticking the task's chip on today in
   // the calendar. A task timed today but not planned for today gets today as a focus day so the
   // mark has a day to live on. Unticking a task completed elsewhere reopens it.
   const setDoneToday = (taskId: string, done: boolean) => {
-    const today = todayKey()
     const task = data.tasks.find((item) => item.id === taskId)
     if (!task) return
     if (!done && task.completed) completeTask(taskId, false)
-    setData((current) => ({
-      ...current,
-      tasks: current.tasks.map((item) => {
-        if (item.id !== taskId) return item
-        const { [today]: _removed, ...focusStatus } = item.focusStatus
-        if (!done) return { ...item, focusStatus }
-        const focusDates = item.focusDates.includes(today) ? item.focusDates : [...item.focusDates, today].sort()
-        return { ...item, focusDates, focusStatus: { ...focusStatus, [today]: 'done' }, time: pauseTrack(item.time) }
-      }),
-    }))
+    setData((current) => markDoneToday(current, taskId, done))
   }
 
   // The Stopwatch page's Today list hands back its rows in their new order.
@@ -736,59 +623,19 @@ function App() {
   }
 
   const completeTask = (taskId: string, completed: boolean) => {
-    setData((current) => {
-      const source = current.tasks.find((task) => task.id === taskId)
-      if (!source) return current
-      let tasks = current.tasks.map((task) => task.id === taskId ? { ...task, completed, completedAt: completed ? new Date().toISOString() : null, time: completed ? pauseTrack(task.time) : task.time } : task)
-      const repeat = nextRepeat(source, !completed && source.completedAt ? new Date(source.completedAt).getTime() : Date.now())
-      const isNextCopy = (task: Task) => repeat !== null && task.id !== source.id && !task.completed && task.listId === source.listId && task.title === source.title && task.recurrence === source.recurrence && task.dueAt === repeat.dueAt && (repeat.dueAt !== null || task.focusDates.join() === repeat.focusDates.join())
-      if (completed && !source.completed && repeat && !tasks.some(isNextCopy)) {
-        tasks.push({ ...source, dueAt: repeat.dueAt, reminderAt: repeat.reminderAt, focusDates: repeat.focusDates, id: uid('task'), focusStatus: {}, focusOrder: {}, starredOrder: null, stopwatchOrder: null, completed: false, completedAt: null, createdAt: new Date().toISOString(), sortOrder: endSortOrder(tasks, source.listId), page: copyPage(source.page, true, repeat.shiftDays), time: emptyTrack() })
-      }
-      // Reopening takes back the copy completing made, as long as nothing has been done with it.
-      if (!completed && source.completed && repeat) {
-        const untouched = (task: Task) => isNextCopy(task) && totalSeconds(task.time) === 0 && samePage(task.page, copyPage(source.page, true, repeat.shiftDays)) && task.createdAt >= (source.completedAt ?? '')
-        tasks = tasks.filter((task) => !untouched(task))
-      }
-      return { ...current, tasks }
-    })
+    setData((current) => setCompleted(current, taskId, completed))
     const calendarOnly = data.tasks.find((task) => task.id === taskId)?.listId === null
     showToast(completed ? (calendarOnly ? 'Task completed' : 'Moved to Completed') : 'Task reopened')
   }
 
   const deleteTask = (taskId: string) => {
-    setData((current) => {
-      const task = current.tasks.find((item) => item.id === taskId)
-      if (!task) return current
-      return {
-        ...current,
-        tasks: current.tasks.filter((item) => item.id !== taskId),
-        trash: [makeTrashEntry(task, current.lists), ...current.trash],
-      }
-    })
+    setData((current) => trashTask(current, taskId))
     setSelectedTaskId((current) => current === taskId ? null : current)
     showToast('Moved to Recently deleted')
   }
 
   const restoreTask = (taskId: string) => {
-    setData((current) => {
-      const entry = current.trash.find((item) => item.task.id === taskId)
-      if (!entry) return current
-      const lists = [...current.lists]
-      const listId = entry.task.listId
-      if (listId !== null && !lists.some((list) => list.id === listId)) {
-        // Revived under its old id, so restoring the list's other tasks puts them back in it too.
-        const revived: TaskList = { id: listId, name: entry.listName, color: palette[lists.length % palette.length], createdAt: new Date().toISOString(), sortOrder: lists.length }
-        lists.push(revived)
-      }
-      const restored: Task = { ...entry.task, listId, sortOrder: endSortOrder(current.tasks, listId) }
-      return {
-        ...current,
-        lists,
-        tasks: [...current.tasks, restored],
-        trash: current.trash.filter((item) => item.task.id !== taskId),
-      }
-    })
+    setData((current) => restoreFromTrash(current, taskId))
     showToast('Task restored')
   }
 
@@ -839,33 +686,7 @@ function App() {
     })
   }
 
-  // Moves a task into `targetListId` ahead of `beforeTaskId` (or to the end), then renumbers
-  // the open/completed peers of both lists so every position is explicit.
-  const moveTask = (taskId: string, targetListId: string, beforeTaskId?: string) => {
-    setData((current) => {
-      const moving = current.tasks.find((task) => task.id === taskId)
-      if (!moving) return current
-      const peersOf = (listId: string | null) => current.tasks
-        .filter((task) => task.listId === listId && task.completed === moving.completed && task.id !== taskId)
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-      const targetPeers = peersOf(targetListId)
-      const rawIndex = beforeTaskId ? targetPeers.findIndex((task) => task.id === beforeTaskId) : targetPeers.length
-      targetPeers.splice(rawIndex < 0 ? targetPeers.length : rawIndex, 0, moving)
-      const sourcePeers = moving.listId === targetListId ? [] : peersOf(moving.listId)
-
-      const orderOf = new Map<string, number>()
-      targetPeers.forEach((task, position) => orderOf.set(task.id, position))
-      sourcePeers.forEach((task, position) => orderOf.set(task.id, position))
-      return {
-        ...current,
-        tasks: current.tasks.map((task) => {
-          const position = orderOf.get(task.id)
-          if (position === undefined) return task
-          return task.id === taskId ? { ...task, listId: targetListId, sortOrder: position } : { ...task, sortOrder: position }
-        }),
-      }
-    })
-  }
+  const moveTask = (taskId: string, targetListId: string, beforeTaskId?: string) => setData((current) => moveTaskTo(current, taskId, targetListId, beforeTaskId))
 
   const moveList = (listId: string, beforeListId?: string) => {
     setData((current) => {
@@ -886,12 +707,7 @@ function App() {
       message: `“${list.name}” will be deleted. Its tasks move to Recently deleted.`,
       confirmLabel: 'Delete',
       run: () => {
-        setData((current) => ({
-          ...current,
-          lists: current.lists.filter((item) => item.id !== list.id),
-          tasks: current.tasks.filter((task) => task.listId !== list.id),
-          trash: [...current.tasks.filter((task) => task.listId === list.id).map((task) => makeTrashEntry(task, current.lists)), ...current.trash],
-        }))
+        setData((current) => removeListFrom(current, list.id))
         if (selectedView === `list:${list.id}`) setSelectedView('all')
         if (selectedTask?.listId === list.id) setSelectedTaskId(null)
         showToast(`${list.name} deleted`)
@@ -1090,6 +906,7 @@ function App() {
           onImport={window.knot ? importData : undefined}
           sync={sync.config ? sync.status : undefined}
           onPhone={() => setPhoneOpen(true)}
+          claude={claude}
           updates={updates}
           onShowUpdate={() => setUpdateOpen(true)}
         />
