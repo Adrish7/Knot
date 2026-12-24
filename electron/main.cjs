@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, Menu, po
 const fs = require('node:fs')
 const path = require('node:path')
 const { registerUpdater } = require('./updater.cjs')
+const { registerSync, saveSyncState, forgetSyncState } = require('./sync.cjs')
 
 app.setName('Knot')
 if (!app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'Knot Development'))
@@ -65,7 +66,7 @@ async function readJsonFile(target) {
   return JSON.parse(await fs.promises.readFile(target, 'utf8'))
 }
 
-function persistData(data) {
+function persistData(data, syncState) {
   const target = storePath()
   const temporary = `${target}.tmp`
   fs.mkdirSync(path.dirname(target), { recursive: true })
@@ -80,6 +81,11 @@ function persistData(data) {
   }
   fs.writeFileSync(temporary, JSON.stringify(data, null, 2), 'utf8')
   fs.renameSync(temporary, target)
+  try {
+    saveSyncState(syncState)
+  } catch (error) {
+    console.error('Could not save the sync record:', error) // the data itself is safe
+  }
   scheduleNotifications(data)
   return true
 }
@@ -253,6 +259,7 @@ async function recoverFromBackups() {
     try {
       const recovered = await readJsonFile(candidate)
       if (!isKnotData(recovered)) continue
+      forgetSyncState()
       await fs.promises.copyFile(candidate, storePath())
       return recovered
     } catch {
@@ -283,7 +290,7 @@ ipcMain.handle('knot:load', async () => {
   return null
 })
 
-ipcMain.handle('knot:save', (_event, data) => persistData(data))
+ipcMain.handle('knot:save', (_event, data, syncState) => persistData(data, syncState))
 
 ipcMain.handle('knot:export', async (event, data) => {
   const owner = BrowserWindow.fromWebContents(event.sender)
@@ -323,9 +330,9 @@ ipcMain.handle('knot:snapshot-before-import', async () => {
   return true
 })
 
-ipcMain.on('knot:save-sync', (event, data) => {
+ipcMain.on('knot:save-sync', (event, data, syncState) => {
   try {
-    event.returnValue = persistData(data)
+    event.returnValue = persistData(data, syncState)
   } catch (error) {
     console.error('Could not complete the final data save:', error)
     event.returnValue = false
@@ -340,6 +347,7 @@ ipcMain.handle('knot:set-theme', (_event, theme) => {
 ipcMain.handle('knot:set-launch-at-login', (_event, enabled) => setLaunchAtLogin(enabled))
 
 registerUpdater()
+registerSync()
 
 // While a stopwatch is on screen the display stays awake, so the time stays readable on a
 // second monitor during a long session.

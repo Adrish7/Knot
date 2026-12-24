@@ -42,6 +42,18 @@ Versions before 1.4.0 have no update button. Update those once by hand: download
 
 Your tasks are kept either way. They live in your Application Support folder, not inside the app.
 
+## Knot on your iPhone
+
+Knot can also run on your iPhone, as a web app on the Home Screen, and stay in step with your Mac. Changes made on either show on the other in about a second when both are open. If one is off, it catches up when it opens. Reminders reach the phone with the Mac off.
+
+The two meet at a small server that you run on your own free Cloudflare account. Your tasks are encrypted before they leave the Mac or the phone with a key that only those two have, so the server can't read them. It can see when a reminder is due, but not what it says.
+
+1. In a copy of this repository, run `npm install`, then `npm install` in `server/`.
+2. In `server/`, run `npx wrangler login` and approve it in your browser.
+3. Run `node scripts/setup-sync.mjs`. It puts the server online and tells Knot on this Mac about it. Run it again whenever you want to update the phone app.
+4. Quit Knot and open it again. In Settings, click **iPhone** and scan the code with your phone.
+5. In Safari, tap **Share**, then **Add to Home Screen**.
+
 ## Features
 
 - Lists with a colour each, and an All tasks board showing every list side by side
@@ -62,7 +74,7 @@ Your tasks are kept either way. They live in your Application Support folder, no
 - Keyboard shortcuts: `⌘K` to search, `⌘N` for a new task
 - Data saved as JSON in `~/Library/Application Support/Knot`, with a backup of the previous save and a daily copy for the last 7 days in the `Backups` folder
 - Export and import your data from Settings, for example to move to a new Mac
-- Updates itself from GitHub Releases with one click. The update check is the only thing Knot sends over the network.
+- Updates itself from GitHub Releases with one click. Unless you set up [your iPhone](#knot-on-your-iphone), the update check is the only thing Knot sends over the network.
 
 ## Build from source
 
@@ -75,6 +87,8 @@ npm install
 npm run dev        # runs Knot in development with live reload
 npm run dist       # builds release/Knot-mac-arm64.dmg
 ```
+
+The phone app lives in `phone/`, the server in `server/`, and what keeps them in step in `src/sync/`. `npm test` checks the merging, and `npm run test:sync` runs it against a server on your machine.
 
 `npm run typecheck` checks types and `npm run package` builds an unpacked `.app` in `release/`.
 

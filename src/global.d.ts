@@ -1,4 +1,6 @@
+import type { SavedSync } from './sync/client'
 import type { KnotData, ThemeMode } from './types'
+import type { SyncSetup } from './useSync'
 
 export interface AvailableUpdate {
   version: string
@@ -23,8 +25,10 @@ declare global {
   interface Window {
     knot?: {
       load: () => Promise<KnotData | null>
-      save: (data: KnotData) => Promise<boolean>
-      saveSync: (data: KnotData) => boolean
+      save: (data: KnotData, syncState?: SavedSync) => Promise<boolean>
+      saveSync: (data: KnotData, syncState?: SavedSync) => boolean
+      syncSetup?: () => Promise<SyncSetup | null>
+      saveSyncState?: (state: SavedSync) => Promise<boolean>
       exportData: (data: KnotData) => Promise<boolean>
       importData: () => Promise<unknown>
       snapshotBeforeImport: () => Promise<boolean>

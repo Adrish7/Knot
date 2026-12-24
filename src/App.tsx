@@ -9,6 +9,7 @@ import { Sidebar } from './components/Sidebar'
 import { StopwatchPage } from './components/StopwatchPage'
 import { TaskPage } from './components/TaskPage'
 import { TaskPanel } from './components/TaskPanel'
+import { PhoneModal } from './components/PhoneModal'
 import { ListRing, listProgress } from './components/ListRing'
 import { TagsContext, type TagsApi } from './components/Tags'
 import { Trash } from './components/Trash'
@@ -17,6 +18,10 @@ import { createSeedData, createTask, nextOccurrence, normalizeData, palette, sor
 import { dateKey, dayKeyOf, isForToday, parseDateKey, todayDate, todayKey } from './format'
 import { useActivity } from './activity'
 import { useNow } from './useNow'
+import { useStore } from './useStore'
+import { useSync, type SyncSetup } from './useSync'
+import { emptyData } from './sync/fields'
+import { isSyncConfig } from './sync/client'
 import { copyPage, pageText, samePage, setSubtaskDateIn, subtasksOf, toggleSubtaskIn } from './page'
 import { useUpdate } from './useUpdate'
 import { dayBalance, sortTags } from './tags'
@@ -127,7 +132,7 @@ function isTyping(target: EventTarget | null) {
 }
 
 function App() {
-  const [data, setData] = useState<KnotData>(() => createSeedData())
+  const { value: data, latest, set: setData } = useStore<KnotData>(createSeedData)
   const [hydrated, setHydrated] = useState(false)
   // When saved data couldn't be read, the fresh workspace on screen is not saved over it (and over
   // its backups) until the user actually changes something.
@@ -155,6 +160,18 @@ function App() {
     window.setTimeout(() => setToast((current) => current === message ? null : current), 2600)
   }
   const updates = useUpdate(showToast)
+  // The data as it was last written to disk. The sync record is only ever saved with, or after, the
+  // data it describes (electron/sync.cjs says why).
+  const savedData = useRef<KnotData | null>(null)
+  const recordTimer = useRef(0)
+  const sync = useSync(latest, setData, () => {
+    window.clearTimeout(recordTimer.current)
+    recordTimer.current = window.setTimeout(() => {
+      const record = savedData.current === latest.current ? sync.record() : undefined
+      if (record) window.knot?.saveSyncState?.(record).catch(() => {})
+    }, 400)
+  })
+  const [phoneOpen, setPhoneOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   // The Stopwatch page's full screen: only the face, with the window in full screen as well.
   const [stopwatchFull, setStopwatchFull] = useState(false)
@@ -162,11 +179,14 @@ function App() {
   useEffect(() => {
     let active = true
     ;(async () => {
+      let opened = false
       try {
         const loaded = window.knot ? await window.knot.load() : JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')
         const normalized = normalizeData(loaded)
         if (active && normalized) {
           setData(normalized)
+          savedData.current = normalized
+          opened = true
         } else if (active && loaded) {
           unreadData.current = data
           showToast('Saved data was not in a supported format. A fresh workspace is ready.')
@@ -175,7 +195,16 @@ function App() {
         unreadData.current = data
         showToast('Could not open saved data. A fresh workspace is ready.')
       } finally {
-        if (active) setHydrated(true)
+        // Only after the data: opening it may bring back a backup, which drops the sync record.
+        const setup: SyncSetup | null = await window.knot?.syncSetup?.().catch(() => null) ?? null
+        if (active) {
+          // With nothing here to open, everything comes from the phone's side rather than sending it
+          // the examples a new workspace starts with. The empty workspace isn't saved over a file that
+          // couldn't be read; what arrives is.
+          if (isSyncConfig(setup?.config) && !opened) { unreadData.current = emptyData(latest.current.preferences); setData(unreadData.current) }
+          sync.begin(setup, opened)
+          setHydrated(true)
+        }
       }
     })()
     return () => { active = false }
@@ -192,9 +221,11 @@ function App() {
 
   useEffect(() => {
     if (!hydrated || data === unreadData.current) return
+    sync.changed()
     const timer = window.setTimeout(async () => {
       try {
-        if (window.knot) await window.knot.save(data)
+        const now = latest.current
+        if (window.knot) { await window.knot.save(now, sync.record()); savedData.current = now }
         else localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
       } catch {
         showToast('Changes could not be saved.')
@@ -207,7 +238,7 @@ function App() {
     if (!hydrated || data === unreadData.current) return
     const saveBeforeClose = () => {
       try {
-        if (window.knot) window.knot.saveSync(data)
+        if (window.knot) window.knot.saveSync(latest.current, sync.record())
         else localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
       } catch {
         // The regular debounced save reports errors while the window is still interactive.
@@ -1057,6 +1088,8 @@ function App() {
           onTheme={setTheme}
           onExport={window.knot ? exportData : undefined}
           onImport={window.knot ? importData : undefined}
+          sync={sync.config ? sync.status : undefined}
+          onPhone={() => setPhoneOpen(true)}
           updates={updates}
           onShowUpdate={() => setUpdateOpen(true)}
         />
@@ -1088,6 +1121,7 @@ function App() {
           } else updateTask(selectedTask.id, patch)
         }} onComplete={(completed) => completeTask(selectedTask.id, completed)} onDelete={() => deleteTask(selectedTask.id)} onClose={() => setSelectedTaskId(null)} /></>}
 
+        {phoneOpen && sync.config && <PhoneModal config={sync.config} status={sync.status} onClose={() => setPhoneOpen(false)} />}
         {createListOpen && <CreateListModal onClose={() => setCreateListOpen(false)} onCreate={addList} />}
         {confirmAction && <ConfirmModal title={confirmAction.title} message={confirmAction.message} confirmLabel={confirmAction.confirmLabel} onCancel={() => setConfirmAction(null)} onConfirm={() => { confirmAction.run(); setConfirmAction(null) }} />}
         {renameList && <RenameListModal initialName={renameList.name} onClose={() => setRenameList(null)} onRename={(name) => { renameListById(renameList.id, name); setRenameList(null); showToast('List renamed') }} />}

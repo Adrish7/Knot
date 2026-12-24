@@ -10,7 +10,7 @@ export default defineConfig(({ command }) => ({
         if (command !== 'serve') return html
         return html
           .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
-          .replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:5173")
+          .replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*")
       },
     },
   ],

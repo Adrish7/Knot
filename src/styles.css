@@ -599,6 +599,19 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .color-picker button:hover { transform: scale(1.1); }
 .color-picker button.active { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px currentColor; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.phone-modal { width: min(500px, 100%); }
+.phone-pair { display: flex; align-items: center; gap: 20px; margin-top: 14px; }
+.phone-code { width: 188px; height: 188px; border-radius: 8px; border: 1px solid var(--border); }
+.phone-pair ol { display: grid; gap: 12px; margin: 0; padding: 0 0 0 18px; font-size: 14px; line-height: 1.45; }
+.phone-pair li::marker { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.modal-card > .phone-note { margin: 18px 0 0; }
+.phone-actions { align-items: center; margin-top: 18px; }
+.phone-actions .secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.phone-status { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.phone-status i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.phone-status.is-synced i { background: var(--c-done); }
+.phone-status.is-refused i, .phone-status.is-failed i { background: var(--danger); }
+@media (max-width: 520px) { .phone-pair { flex-direction: column; align-items: flex-start; } }
 .primary-button, .secondary-button, .danger-button { min-width: 76px; height: 30px; padding: 0 14px; border-radius: 6px; font-size: 13px; font-weight: 500; transition: background 120ms ease, opacity 120ms ease; }
 .secondary-button { background: var(--surface-2); color: var(--text); }
 .secondary-button:hover { background: var(--surface-3); }

@@ -1,10 +1,12 @@
-import { CalendarDays, CheckCircle2, ChevronLeft, CircleArrowDown, Download, Ellipsis, Inbox, PanelLeft, Plus, Power, RefreshCw, Search, Settings2, Star, Sun, Timer, Trash2, Upload, X } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ChevronLeft, CircleArrowDown, Download, Ellipsis, Inbox, PanelLeft, Plus, Power, RefreshCw, Search, Settings2, Smartphone, Star, Sun, Timer, Trash2, Upload, X } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { isForToday, todayKey } from '../format'
 import { dayBalance, isBreakTask } from '../tags'
 import { formatClock, formatSpent, isRunning, totalSeconds } from '../time'
 import { useNow } from '../useNow'
 import type { Task, TaskList, ThemeMode, TimeTrack, ViewId } from '../types'
+import type { SyncStatus } from '../sync/client'
+import { syncLabel } from '../useSync'
 import type { UpdateApi } from '../useUpdate'
 import { ListRing, listProgress } from './ListRing'
 import { pageProgress } from '../page'
@@ -35,11 +37,13 @@ interface SidebarProps {
   onTheme: (theme: ThemeMode) => void
   onExport?: () => void
   onImport?: () => void
+  sync?: SyncStatus // when syncing with the phone is set up
+  onPhone: () => void
   updates: UpdateApi
   onShowUpdate: () => void // opens the New update card at the top right
 }
 
-export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view, openPageId, onOpenPage, completedCount, trashCount, launchAtLogin, theme, query, searchRef, onQuery, onSelect, onCreateList, onListMenu, onRenameList, onToggle, onLaunchAtLogin, onTheme, onExport, onImport, updates, onShowUpdate }: SidebarProps) {
+export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view, openPageId, onOpenPage, completedCount, trashCount, launchAtLogin, theme, query, searchRef, onQuery, onSelect, onCreateList, onListMenu, onRenameList, onToggle, onLaunchAtLogin, onTheme, onExport, onImport, sync, onPhone, updates, onShowUpdate }: SidebarProps) {
   // While a page listed below is open, its own row is the one marked, not the view underneath.
   const pageListed = openPageId !== null && tasks.some((task) => task.id === openPageId && task.listId !== null && !task.completed)
   const selectedView = pageListed ? null : view
@@ -216,6 +220,13 @@ export function Sidebar({ collapsed, lists, tasks, stopwatch, selectedView: view
               </button>
               <button className="settings-row settings-action" onClick={() => { setSettingsOpen(false); onImport() }}>
                 <span><Upload size={15} />Import data…</span>
+              </button>
+            </>}
+            {sync && <>
+              <div className="settings-divider" />
+              <button className="settings-row settings-action" onClick={() => { setSettingsOpen(false); onPhone() }}>
+                <span><Smartphone size={15} />iPhone…</span>
+                <small className="settings-version">{syncLabel(sync)}</small>
               </button>
             </>}
             <div className="settings-divider" />
