@@ -10,9 +10,10 @@
     "icons:check": "swift scripts/check-icon.swift",
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
     "dev:web": "vite --host 127.0.0.1",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p mcp",
+    "mcp:check": "node scripts/check-mcp.mjs",
     "downloads": "node scripts/downloads.mjs",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && vite build && vite build --config vite.mcp.config.ts && npm run mcp:check",
     "package": "npm run icons:check && npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir --arm64 --publish never",
     "dist": "npm run icons:check && npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg --arm64 --publish never"
   },
@@ -22,17 +23,19 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "6.0.3",
+    "@modelcontextprotocol/server": "2.5.0",
     "@types/node": "26.1.1",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.3",
     "concurrently": "9.2.4",
     "cross-env": "7.0.3",
     "electron": "41.7.1",
     "electron-builder": "26.15.3",
     "typescript": "7.0.2",
     "vite": "8.1.4",
-    "wait-on": "9.0.10"
+    "wait-on": "9.0.10",
+    "zod": "4.6.7"
   },
   "build": {
     "appId": "com.adrish.knot",
@@ -46,6 +49,12 @@
       "electron/**/*",
       "assets/icon.png",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "mcp/knot-mcp",
+        "to": "knot-mcp"
+      }
     ],
     "mac": {
       "category": "public.app-category.productivity",

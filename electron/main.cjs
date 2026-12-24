@@ -1,6 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, Menu, powerMonitor, powerSaveBlocker } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
+const { registerAssistant } = require('./assistant.cjs')
 const { registerUpdater } = require('./updater.cjs')
 
 app.setName('Knot')
@@ -114,8 +115,10 @@ async function readSavedData() {
   }
 }
 
-function createWindow() {
+// With `show` off the window works unseen, until something reveals it.
+function createWindow(show = true) {
   const window = new BrowserWindow({
+    show,
     width: 1480,
     height: 920,
     // Small enough to keep beside other work: the sidebar folds to a rail and the pages tighten.
@@ -370,7 +373,9 @@ app.whenReady().then(async () => {
     console.error('Could not synchronize the launch-at-login setting:', error)
   }
   createMenu()
-  createWindow()
+  // Claude's connector opens Knot in the background, where it waits in the Dock without a window.
+  createWindow(!process.argv.includes('--background'))
+  registerAssistant(() => mainWindow && !mainWindow.isDestroyed() ? mainWindow : createWindow(false))
   scheduleNotifications(saved)
   powerMonitor.on('resume', revealMainWindow)
   powerMonitor.on('unlock-screen', revealMainWindow)

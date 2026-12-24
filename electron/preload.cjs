@@ -10,6 +10,15 @@ contextBridge.exposeInMainWorld('knot', {
   setTheme: (theme) => ipcRenderer.invoke('knot:set-theme', theme),
   setLaunchAtLogin: (enabled) => ipcRenderer.invoke('knot:set-launch-at-login', enabled),
   keepAwake: (enabled) => ipcRenderer.invoke('knot:keep-awake', enabled),
+  claudeStatus: () => ipcRenderer.invoke('knot:claude-status'),
+  connectClaude: (enabled) => ipcRenderer.invoke('knot:claude-connect', enabled),
+  // Takes Claude's calls from here on. `answer` returns { result } or { error } straight away.
+  onAssistantCall: (answer) => {
+    const listener = (_event, { id, tool, args }) => ipcRenderer.send('knot:assistant-answer', id, answer(tool, args))
+    ipcRenderer.on('knot:assistant-call', listener)
+    ipcRenderer.send('knot:assistant-ready')
+    return () => ipcRenderer.removeListener('knot:assistant-call', listener)
+  },
   version: () => ipcRenderer.invoke('knot:version'),
   checkForUpdate: (force) => ipcRenderer.invoke('knot:check-for-update', force),
   installUpdate: () => ipcRenderer.invoke('knot:install-update'),
