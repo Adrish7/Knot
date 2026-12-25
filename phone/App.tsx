@@ -34,12 +34,12 @@ export function App(opened: Opened) {
   const { data, latest, setData, status, ready, client } = knot
   const [tab, setTab] = useState<Tab>('today')
   const [stack, setStack] = useState<Layer[]>([])
-  const [closing, setClosing] = useState<Layer | null>(null)
+  const [closing, setClosing] = useState<{ layer: Layer; api: Api } | null>(null)
   const [adding, setAdding] = useState<AddDefaults | null>(null)
   const [day, setDay] = useState(todayKey) // the day picked in the calendar
-  const [note, setNote] = useState<(Note & { key: number }) | null>(null)
+  const [note, setNote] = useState<(Note & { key: number; high: boolean }) | null>(null)
   const nextKey = useRef(1)
-  const byButton = useRef(false)
+  const [swiped, setSwiped] = useState(false)
 
   // Day-relative screens turn over at 6 AM, and when the app comes back after a while.
   const [, setMinute] = useState(0)
@@ -52,40 +52,52 @@ export function App(opened: Opened) {
 
   // ----- Moving around. Every screen opened is a step in the history, so the swipe from the
   // screen's edge goes back the way it does everywhere else on the phone.
+  const shown = useRef(stack)
+  const shownApi = useRef<Api | null>(null)
+  useEffect(() => { shown.current = stack })
+  const catchingUp = useRef(0) // a timer, while the history is still on its way back
   const open = useCallback((screen: Screen) => {
+    if (catchingUp.current) return
     const key = nextKey.current++
+    setSwiped(false)
     setStack((current) => { history.pushState({ depth: current.length + 1 }, ''); return [...current, { ...screen, key }] })
   }, [])
-  const back = useCallback(() => { byButton.current = true; history.back() }, [])
-  const depth = useRef(0)
-  useEffect(() => { depth.current = stack.length })
+  // The history takes a moment to go back, so the screen leaves without waiting for it.
+  const leave = useCallback((left: number, seen: boolean) => {
+    const current = shown.current
+    if (current.length <= left || catchingUp.current) return
+    catchingUp.current = window.setTimeout(() => { catchingUp.current = 0 }, 600)
+    setSwiped(!seen)
+    if (seen) setClosing({ layer: current[current.length - 1], api: shownApi.current! })
+    setStack(current.slice(0, left))
+    history.go(left - current.length)
+  }, [])
+  const back = useCallback(() => leave(shown.current.length - 1, true), [leave])
   useEffect(() => {
     history.replaceState({ depth: 0 }, '')
     const onPop = (event: PopStateEvent) => {
+      if (catchingUp.current) { window.clearTimeout(catchingUp.current); catchingUp.current = 0; return }
+      // A swipe has moved the screen away already.
       const left = (event.state as { depth?: number } | null)?.depth ?? 0
-      setStack((current) => {
-        // The swipe already moved the screen away; only a tapped Back needs to be seen going.
-        if (byButton.current && current.length > left) setClosing(current[current.length - 1])
-        byButton.current = false
-        return current.slice(0, left)
-      })
+      setSwiped(true)
+      setStack((current) => current.slice(0, left))
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
   useEffect(() => {
     if (!closing) return
-    const timer = window.setTimeout(() => setClosing(null), 260)
+    const timer = window.setTimeout(() => setClosing(null), 380)
     return () => window.clearTimeout(timer)
   }, [closing])
   const chooseTab = (next: Tab) => {
-    if (stack.length > 0) { byButton.current = next === tab; history.go(-stack.length) }
+    if (stack.length > 0) leave(0, next === tab)
     else if (next === tab) document.querySelector('.tab-page.is-shown .scroll')?.scrollTo({ top: 0, behavior: 'smooth' })
     if (next === 'calendar' && next === tab && stack.length === 0) setDay(todayKey())
     setTab(next)
   }
 
-  const say = useCallback((text: Note) => setNote({ ...text, key: nextKey.current++ }), [])
+  const say = useCallback((text: Note) => setNote({ ...text, key: nextKey.current++, high: document.documentElement.classList.contains('has-keyboard') }), [])
   useEffect(() => {
     if (!note) return
     const timer = window.setTimeout(() => setNote(null), note.undo ? 4500 : 2200)
@@ -94,6 +106,7 @@ export function App(opened: Opened) {
 
   const actions = useMemo(() => changes({ latest, setData }, say), [latest, setData, say])
   const api = useMemo<Api>(() => ({ ...actions, data, open, back, say }), [actions, data, open, back, say])
+  useEffect(() => { shownApi.current = api })
 
   // A reminder tapped: the task it was for.
   useEffect(() => {
@@ -132,6 +145,7 @@ export function App(opened: Opened) {
   }
 
   const top = stack[stack.length - 1]
+  const leaving = closing && !stack.some((layer) => layer.key === closing.layer.key) ? closing.layer : null
   const running = isRunning(data.stopwatch) || data.tasks.some((task) => isRunning(task.time))
   const canAdd = !top || top.kind === 'list' || (top.kind === 'view' && top.view === 'starred')
   // Focusing has to happen inside the tap for iOS to bring up the keyboard.
@@ -158,7 +172,7 @@ export function App(opened: Opened) {
     <ApiContext.Provider value={api}>
       <TagsContext.Provider value={tagsApi}>
         <div className="phone">
-          <div className="phone-pages">
+          <div className={`phone-pages ${swiped ? 'is-instant' : ''}`}>
             {tabs.map(({ id }) => (
               <div key={id} className={`tab-page ${id === tab ? 'is-shown' : ''}`} inert={id !== tab || stack.length > 0}>
                 {id === 'today' ? <TodayTab client={client} synced={synced} />
@@ -167,8 +181,8 @@ export function App(opened: Opened) {
                   : <StopwatchTab active={id === tab && stack.length === 0} />}
               </div>
             ))}
-            {stack.map((layer, index) => <div key={layer.key} className="layer" inert={index < stack.length - 1}>{show(layer)}</div>)}
-            {closing && !stack.some((layer) => layer.key === closing.key) && <div key={`closing-${closing.key}`} className="layer is-closing" inert>{show(closing)}</div>}
+            {/* One on its way out keeps its place among them and shows what it did, also when that was just deleted. */}
+            {(leaving ? [...stack, leaving] : stack).map((layer, index) => <div key={layer.key} className={`layer ${layer === leaving ? 'is-closing' : ''}`} inert={index !== stack.length - 1}><ApiContext.Provider value={layer === leaving ? closing!.api : api}>{show(layer)}</ApiContext.Provider></div>)}
           </div>
 
           {!synced && status.phase !== 'syncing' && (
@@ -182,10 +196,10 @@ export function App(opened: Opened) {
               </button>
             ))}
           </nav>
-          {canAdd && <button type="button" className="add-button" aria-label="New task" onClick={startAdding}><Plus /></button>}
+          <button type="button" className={`add-button ${canAdd ? '' : 'is-away'}`} inert={!canAdd} aria-label="New task" onClick={startAdding}><Plus /></button>
           {adding && <AddSheet defaults={adding} onClose={() => setAdding(null)} />}
           {note && createPortal(
-            <div key={note.key} className="toast phone-toast" role="status"><CheckCircle2 size={18} />{note.text}{note.undo && <button type="button" onClick={() => { note.undo!(); setNote(null) }}>Undo</button>}</div>,
+            <div key={note.key} className={`toast phone-toast ${note.high ? 'is-high' : ''}`} role="status"><CheckCircle2 size={18} />{note.text}{note.undo && <button type="button" onClick={() => { note.undo!(); setNote(null) }}>Undo</button>}</div>,
             document.body,
           )}
         </div>
@@ -201,17 +215,130 @@ function useKeyboard() {
   useEffect(() => {
     const viewport = window.visualViewport
     if (!viewport) return
+    const root = document.documentElement
+    const known = () => `knot.keyboard.${window.innerWidth}`
+    const lastHeight = () => { try { return Number(localStorage.getItem(known())) || 0 } catch { return 0 } }
+    const risen = new WeakSet<Element>()
+    let waiting: Element | null = null
+    let writing: Element | null = null // the page being written on
+    let glides: Animation[] = []
+    let timer = 0
+    let covering = 0
+    const rise = () => { waiting?.classList.remove('is-waiting'); waiting = null }
+
+    // Scrolls a page at once, but shows it moving there, the way the keyboard moves.
+    const shift = (page: Element) => page.firstElementChild ? new DOMMatrix(getComputedStyle(page.firstElementChild).transform).m42 : 0
+    const glide = (page: Element, change: () => void) => {
+      const from = page.scrollTop - shift(page)
+      change()
+      const moved = page.scrollTop - from
+      if (Math.abs(moved) >= 1) show(page, moved)
+    }
+    const show = (page: Element, moved: number) => {
+      const [, duration, easing] = getComputedStyle(root).getPropertyValue('--rise').match(/(\d+)ms (.+)/) ?? ['', '370', 'ease']
+      for (const old of glides) old.cancel()
+      glides = [...page.children].map((part) => part.animate([{ transform: `translateY(${moved}px)` }, { transform: 'none' }], { duration: Number(duration), easing }))
+      // iOS draws the caret where the line was a moment ago.
+      const line = page.querySelector(':focus')
+      if (line) glides.push(line.animate([{ caretColor: 'transparent' }, { caretColor: 'transparent' }], Number(duration) + 200))
+    }
+    // How far to scroll for the line being written to be clear of a keyboard this high.
+    const covered = (field: Element, page: Element, height: number) => {
+      const { top, bottom } = field.getBoundingClientRect()
+      const off = window.scrollY - shift(page)
+      return Math.max(0, Math.min(bottom + off + 12 - (document.body.offsetHeight - height), top - shift(page) - page.getBoundingClientRect().top))
+    }
+
     const measure = () => {
       const height = Math.max(0, document.body.offsetHeight - viewport.height)
-      document.documentElement.style.setProperty('--keyboard', `${height > 80 ? height : 0}px`)
-      const opened = height > 80 && !document.documentElement.classList.contains('has-keyboard')
-      document.documentElement.classList.toggle('has-keyboard', height > 80)
-      if (opened) document.activeElement?.scrollIntoView({ block: 'nearest' })
+      const up = height > 80
+      if (waiting && !up) return
+      window.clearTimeout(timer)
+      const opened = up && !root.classList.contains('has-keyboard')
+      const closed = !up && root.classList.contains('has-room')
+      const field = document.activeElement
+      const settle = () => {
+        root.style.setProperty('--keyboard', `${up ? height : 0}px`)
+        root.classList.toggle('has-keyboard', up)
+        if (!up) { window.clearTimeout(covering); root.classList.remove('has-room', 'is-covered') }
+      }
+      if (closed && writing?.isConnected) glide(writing, settle)
+      else settle()
+      rise()
+      if (opened) {
+        try { localStorage.setItem(known(), String(height)) } catch { /* measured again next time */ }
+        writing = field?.closest('.sheet') ? null : field?.closest('.scroll') ?? null
+        if (field && writing) {
+          root.classList.add('has-room')
+          for (const each of glides) each.play()
+          const page = writing, hidden = covered(field, page, height)
+          if (hidden) glide(page, () => page.scrollBy({ top: hidden, behavior: 'instant' }))
+          // The page keeps its height until the keyboard is over it, so nothing disappears early.
+          covering = window.setTimeout(() => root.classList.add('is-covered'), 400)
+        }
+      }
       if (window.scrollY || viewport.offsetTop) window.scrollTo(0, 0)
     }
+
+    // Getting the keyboard ready holds everything up for a moment, and whatever set off at once
+    // would skip ahead, so it sets off when the keyboard does.
+    const onFocus = (event: FocusEvent) => {
+      const field = event.target as Element
+      const sheet = field.closest('.sheet-ground')
+      const up = root.classList.contains('has-keyboard')
+      if (!field.matches('[contenteditable], textarea, input:not([type="date"], [type="datetime-local"])')) return
+      const page = field.closest('.scroll') as HTMLElement | null
+      if (!sheet && page) {
+        let moved = 0
+        const height = up ? 0 : lastHeight()
+        if (height) {
+          root.style.setProperty('--keyboard', `${height}px`)
+          root.classList.add('has-room')
+          const from = page.scrollTop
+          page.scrollBy({ top: covered(field, page, height), behavior: 'instant' })
+          moved = page.scrollTop - from
+          window.clearTimeout(timer)
+          timer = window.setTimeout(() => { for (const each of glides) each.play(); measure() }, 800)
+        }
+        // iOS slides the whole page, title and all, to bring the line to the middle of what the
+        // keyboard leaves. It measures before the next frame is drawn, so until then the line is
+        // up there already, and nobody sees it.
+        const { top, bottom } = field.getBoundingClientRect()
+        page.style.transform = `translateY(${-Math.max(0, (top + bottom) / 2 - 150)}px)`
+        requestAnimationFrame(() => {
+          page.style.transform = ''
+          if (moved) { show(page, moved); if (!root.classList.contains('has-keyboard')) for (const each of glides) each.pause() }
+        })
+      }
+      if (up) return
+      if (!sheet || risen.has(sheet)) return
+      risen.add(sheet)
+      waiting = sheet
+      sheet.classList.add('is-waiting')
+      window.clearTimeout(timer)
+      // If the keyboard takes too long the sheet goes by its last known height, and comes down if
+      // there is no keyboard.
+      timer = window.setTimeout(() => {
+        root.style.setProperty('--keyboard', `${lastHeight()}px`)
+        rise()
+        timer = window.setTimeout(measure, 800)
+      }, 300)
+    }
+    // Put away from the keyboard itself, the news of it comes late. The line losing focus is earlier.
+    const onBlur = (event: FocusEvent) => {
+      if (event.relatedTarget || !(event.target as Element).closest('.sheet-ground:not(.is-waiting)')) return
+      requestAnimationFrame(() => { if (!document.activeElement?.matches('input, textarea, select')) root.style.setProperty('--keyboard', '0px') })
+    }
+    document.addEventListener('focusin', onFocus)
+    document.addEventListener('focusout', onBlur)
     viewport.addEventListener('resize', measure)
     viewport.addEventListener('scroll', measure)
     window.addEventListener('scroll', measure)
-    return () => { viewport.removeEventListener('resize', measure); viewport.removeEventListener('scroll', measure); window.removeEventListener('scroll', measure) }
+    return () => {
+      window.clearTimeout(timer); window.clearTimeout(covering)
+      document.removeEventListener('focusin', onFocus); document.removeEventListener('focusout', onBlur)
+      viewport.removeEventListener('resize', measure); viewport.removeEventListener('scroll', measure)
+      window.removeEventListener('scroll', measure)
+    }
   }, [])
 }

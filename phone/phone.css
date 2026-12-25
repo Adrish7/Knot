@@ -1,7 +1,7 @@
 /* Knot on the phone. The colours and the shared pieces come from src/styles.css; this lays them out
    for a hand: 17px text, 44px targets, one column, controls near the thumb. */
 
-:root { --keyboard: 0px; --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px); --bar: 50px; --note: 0px; --side: 16px; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+:root { --keyboard: 0px; --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px); --bar: 50px; --note: 0px; --side: 16px; --rise: 370ms linear(0, 0.142, 0.381, 0.589, 0.741, 0.842, 0.906, 0.946, 0.969, 0.983, 0.991, 0.995, 0.998, 0.999, 1); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 html, body { overscroll-behavior: none; }
 body { position: fixed; inset: 0; font-size: 17px; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
@@ -14,7 +14,7 @@ h1, h2, p, ol { margin: 0; }
    and blurs the top of the page when there is none. It looks a few pixels down and wants more than 10.
    It goes by the colour alone, so clipping that to text (there is none) keeps it from covering anything. */
 .top-edge { position: fixed; z-index: 50; inset: 0 0 auto; height: 12px; background-color: var(--bg); background-clip: text; -webkit-background-clip: text; pointer-events: none; }
-body:has(.sheet-ground) .top-edge { background-color: color-mix(in srgb, #000 28%, var(--bg)); }
+body:has(.sheet-ground:not(.is-leaving, .is-waiting)) .top-edge, body:has(.is-waiting):has(.is-leaving) .top-edge { background-color: color-mix(in srgb, #000 28%, var(--bg)); }
 /* Icons added before Dec 24 2026 still run the page behind the clock, and there 100% is short by the
    clock's height, and the clock is always white. --top is 0 for newer ones. */
 body::after { content: ''; position: fixed; z-index: 50; inset: 0 0 auto; height: var(--top); background: #232326; pointer-events: none; }
@@ -28,8 +28,12 @@ body::after { content: ''; position: fixed; z-index: 50; inset: 0 0 auto; height
 .tab-page, .layer { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--top); background: var(--bg); }
 .tab-page { visibility: hidden; }
 .tab-page.is-shown { visibility: visible; }
-.layer { z-index: 2; animation: layer-in 260ms var(--ease); box-shadow: -1px 0 0 var(--border); }
-.layer.is-closing { animation: layer-out 240ms var(--ease) forwards; }
+.layer { z-index: 2; animation: layer-in var(--rise); box-shadow: -1px 0 0 var(--border); }
+.layer.is-closing { animation: layer-out var(--rise) forwards; }
+/* The screen underneath moves along a little, as on the iPhone. After a swipe back it is there already. */
+.tab-page, .layer { transition: transform var(--rise); }
+.phone-pages:has(> .layer:not(.is-closing)) > .tab-page.is-shown, .layer:has(+ .layer:not(.is-closing)) { transform: translateX(-28%); }
+.is-instant > * { transition: none; }
 .screen { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 @keyframes layer-in { from { transform: translateX(100%); } }
 @keyframes layer-out { to { transform: translateX(100%); } }
@@ -64,11 +68,14 @@ body::after { content: ''; position: fixed; z-index: 50; inset: 0 0 auto; height
 .tab-bar button.is-on { color: var(--text); }
 .tab-bar button.is-on svg { color: var(--tab-color); }
 .tab-bar .run-dot { position: absolute; top: 7px; left: calc(50% + 11px); }
-.has-keyboard .tab-bar, .has-keyboard .add-button { display: none; }
-.has-keyboard .phone-pages { margin-bottom: var(--keyboard); }
-.has-keyboard .scroll { padding-bottom: 24px; scroll-padding-bottom: 12px; }
-.add-button { position: absolute; z-index: 3; right: 16px; bottom: calc(var(--bar) + var(--note) + var(--bottom) + 16px); display: grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; color: #fff; background: var(--blue); box-shadow: var(--shadow-md); transition: transform 120ms var(--ease); }
+/* Behind a sheet the page stays as it was; the keyboard only covers it. */
+.has-room .scroll { padding-bottom: calc(var(--keyboard) - var(--bar) - var(--note) - var(--bottom) + 24px); }
+.is-covered :is(.tab-bar, .add-button, .sync-note) { display: none; }
+.is-covered .phone-pages { margin-bottom: var(--keyboard); }
+.is-covered .scroll { padding-bottom: 24px; scroll-padding-bottom: 12px; }
+.add-button { position: absolute; z-index: 3; right: 16px; bottom: calc(var(--bar) + var(--note) + var(--bottom) + 16px); display: grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; color: #fff; background: var(--blue); box-shadow: var(--shadow-md); transition: transform 160ms var(--ease), opacity 160ms ease 120ms; }
 .add-button:active { transform: scale(0.94); }
+.add-button.is-away { transform: scale(0.7); opacity: 0; transition-delay: 0s; }
 .add-button svg { width: 26px; height: 26px; }
 :root:has(.sync-note) { --note: 32px; }
 .sync-note { display: flex; align-items: center; justify-content: center; gap: 7px; height: var(--note); padding: 0 12px; color: var(--text-2); background: var(--sidebar-solid); border-top: 1px solid var(--border); font-size: 13px; }
@@ -253,11 +260,25 @@ section + section { margin-top: 22px; }
 
 /* ---------- Sheets and notes ---------- */
 
-.sheet-ground { position: absolute; z-index: 60; inset: 0; display: flex; align-items: flex-end; background: rgba(0, 0, 0, 0.28); animation: fadeIn 160ms ease; }
-.sheet { width: 100%; max-height: 86%; overflow-y: auto; padding: 18px 0 calc(16px + max(var(--bottom), var(--keyboard))); border-radius: 16px 16px 0 0; background: var(--surface); animation: sheet-in 260ms var(--ease); }
+.sheet-ground { --lift: max(var(--bottom), var(--keyboard)); position: absolute; z-index: 60; inset: 0; overflow: clip; background-color: rgba(0, 0, 0, 0.28); transition: background-color 240ms ease; }
+/* Moves like the iPhone's keyboard does, so the two come and go as one. */
+.sheet-rise { position: absolute; inset: auto 0 0; display: flex; max-height: calc(100% - var(--lift) - 48px); transform: translateY(calc(-1 * var(--lift))); transition: transform var(--rise); }
+@starting-style { .sheet-ground { background-color: transparent; } .sheet-rise { transform: translateY(100%); } }
+.sheet-ground.is-waiting { background-color: transparent; }
+.is-waiting .sheet-rise { transform: translateY(100%); }
+.sheet-rise::after { content: ''; position: absolute; inset: calc(100% - 1px) 0 auto; height: 100vh; background: var(--surface); }
+.sheet { width: 100%; overflow-y: auto; padding: 18px 0 16px; border-radius: 16px 16px 0 0; background: var(--surface); }
+.sheet-ground.is-leaving { z-index: 59; transition: none; animation: dim-away 240ms ease forwards; pointer-events: none; }
+.is-leaving .sheet-rise { transform: var(--from); transition: none; animation: sheet-away var(--rise) forwards; }
+/* A sheet that makes way for another stays until that one sets off. */
+body:has(.is-waiting) :is(.sheet-ground.is-leaving, .is-leaving .sheet-rise) { animation: none; }
+/* iOS draws the caret where the line was a moment ago while it moves. */
+.sheet input { animation: no-caret 650ms step-end; }
+@keyframes no-caret { from { caret-color: transparent; } }
+@keyframes dim-away { to { background-color: transparent; } }
+@keyframes sheet-away { to { transform: translateY(100%); } }
 .sheet > h2 { padding: 0 var(--side) 12px; font-size: 19px; font-weight: 600; overflow-wrap: anywhere; }
 .sheet form { display: flex; flex-direction: column; gap: 12px; }
-@keyframes sheet-in { from { transform: translateY(100%); } }
 .sheet-field { height: 46px; margin: 0 var(--side); padding: 0 12px; border: 0; border-radius: 10px; outline: 0; background: var(--field); font-size: 17px; }
 .sheet-row { display: block; width: 100%; min-height: 50px; padding: 0 var(--side); border-top: 1px solid var(--border); font-size: 17px; text-align: left; }
 .sheet-row.is-danger { color: var(--danger); }
@@ -277,10 +298,10 @@ section + section { margin-top: 22px; }
 .add-title { flex: 1; min-width: 0; height: 46px; padding: 0; border: 0; outline: 0; background: none; font-size: 19px; }
 .add-send { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: #fff; background: var(--blue); }
 .add-send:disabled { opacity: 0.3; }
-.phone-toast { position: absolute; z-index: 70; bottom: calc(var(--bar) + var(--note) + var(--bottom) + 18px); height: 46px; padding: 0 16px 0 13px; border-radius: 12px; font-size: 16px; white-space: nowrap; }
+.phone-toast { position: absolute; z-index: 70; bottom: calc(var(--bar) + var(--note) + var(--bottom) + 18px); height: 46px; padding: 0 16px 0 13px; border-radius: 12px; font-size: 16px; white-space: nowrap; transition: bottom 200ms var(--ease); }
 .phone-toast button { min-height: 46px; margin: 0 -8px 0 6px; padding: 0 8px; color: #8bb4ff; font-weight: 600; }
-body:has(.add-button) .phone-toast { bottom: calc(var(--bar) + var(--note) + var(--bottom) + 84px); }
-.has-keyboard body .phone-toast { bottom: auto; top: calc(var(--top) + 10px); }
+body:has(.add-button:not(.is-away)) .phone-toast:not(.is-high) { bottom: calc(var(--bar) + var(--note) + var(--bottom) + 84px); }
+.phone-toast.is-high { bottom: auto; top: calc(var(--top) + 10px); }
 :root[data-theme='dark'] .phone-toast { color: #1c1c1e; }
 :root[data-theme='dark'] .phone-toast button { color: #1f56c4; }
 
@@ -298,5 +319,5 @@ body:has(.add-button) .phone-toast { bottom: calc(var(--bar) + var(--note) + var
 .welcome .phone-button { width: 100%; margin: 0; }
 .welcome .welcome-wrong { color: var(--danger); font-size: 15px; }
 
-@media (prefers-reduced-motion: reduce) { .layer, .layer.is-closing, .sheet, .sheet-ground { animation-duration: 1ms; } }
+@media (prefers-reduced-motion: reduce) { .layer, .layer.is-closing, .sheet-ground, .is-leaving .sheet-rise { animation-duration: 1ms; } .sheet-ground, .sheet-rise, .tab-page, .layer { transition-duration: 1ms; } }
 @media (hover: none) { .round-button:hover, .segmented button:hover { background: none; } }
