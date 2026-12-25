@@ -8,8 +8,9 @@
     <meta name="apple-mobile-web-app-title" content="Knot" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <!-- Knot draws behind the clock itself; otherwise iOS paints a white bar there, also in dark mode. -->
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- No apple-mobile-web-app-status-bar-style: with black-translucent iOS 26 and later blur the top of
+         the page for good. Without it the clock's strip takes its colour from .top-edge in phone.css.
+         iOS keeps this setting with the icon, so a change only shows once Knot is added again. -->
     <meta name="format-detection" content="telephone=no" />
     <meta name="robots" content="noindex" />
     <meta name="referrer" content="no-referrer" />
@@ -18,6 +19,7 @@
     <title>Knot</title>
   </head>
   <body>
+    <div class="top-edge"></div>
     <div id="root"></div>
     <script type="module" src="./main.tsx"></script>
   </body>

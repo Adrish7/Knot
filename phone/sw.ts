@@ -8,7 +8,7 @@ interface WorkerEvent extends Event { waitUntil(work: Promise<unknown>): void }
 interface FetchEvent extends WorkerEvent { request: Request; respondWith(response: Promise<Response>): void }
 interface PushEvent extends WorkerEvent { data: { text(): string } | null }
 interface NotificationClickEvent extends WorkerEvent { notification: Notification }
-interface WindowClient { focus(): Promise<WindowClient>; postMessage(message: unknown): void }
+interface WindowClient { url: string; navigate(url: string): Promise<WindowClient | null>; focus(): Promise<WindowClient>; postMessage(message: unknown): void }
 interface Worker {
   addEventListener(type: 'install' | 'activate', listener: (event: WorkerEvent) => void): void
   addEventListener(type: 'fetch', listener: (event: FetchEvent) => void): void
@@ -29,8 +29,20 @@ worker.addEventListener('install', (event) => event.waitUntil((async () => {
 })()))
 
 worker.addEventListener('activate', (event) => event.waitUntil((async () => {
-  for (const name of await caches.keys()) if (name !== store) await caches.delete(name)
+  // iOS keeps the look of the clock's strip from the page an icon was added from, so a page from
+  // before that changed is swapped at once: adding Knot from it again would bring the blur back.
+  let outdated = false
+  for (const name of await caches.keys()) if (name !== store) {
+    const page = await (await caches.open(name)).match('/')
+    if (page && (await page.text()).includes('content="black-translucent"')) outdated = true
+    await caches.delete(name)
+  }
   await worker.clients.claim()
+  if (outdated) for (const client of await worker.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+    const url = new URL(client.url)
+    url.searchParams.set('new', '1') // the same address with a # would only scroll
+    void client.navigate(url.href).catch(() => {}) // not awaited: the new page can't load until this is over
+  }
 })()))
 
 worker.addEventListener('fetch', (event) => {

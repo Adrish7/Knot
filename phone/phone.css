@@ -10,16 +10,18 @@ svg { width: 20px; height: 20px; }
 h1, h2, p, ol { margin: 0; }
 .dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; }
 
-/* On the Home Screen the page runs behind the clock, and iOS then takes the clock's height off the
-   page's own (100%, dvh, anything fixed), which leaves a gap at the bottom. Only vh is the whole
-   screen, so the body is sized by that and everything inside is placed by the body, never `fixed`. */
+/* iOS colours the strip behind the clock like the first solid, full-width, `fixed` thing at the top,
+   and blurs the top of the page when there is none. It looks a few pixels down and wants more than 10.
+   It goes by the colour alone, so clipping that to text (there is none) keeps it from covering anything. */
+.top-edge { position: fixed; z-index: 50; inset: 0 0 auto; height: 12px; background-color: var(--bg); background-clip: text; -webkit-background-clip: text; pointer-events: none; }
+body:has(.sheet-ground) .top-edge { background-color: color-mix(in srgb, #000 28%, var(--bg)); }
+/* Icons added before Dec 24 2026 still run the page behind the clock, and there 100% is short by the
+   clock's height, and the clock is always white. --top is 0 for newer ones. */
+body::after { content: ''; position: fixed; z-index: 50; inset: 0 0 auto; height: var(--top); background: #232326; pointer-events: none; }
 @media (display-mode: standalone) {
-  html { height: 100vh; overflow: visible; }
-  body { position: absolute; bottom: auto; height: 100vh; }
+  html, body { height: calc(100% + var(--top)); overflow: visible; }
+  body { position: absolute; bottom: auto; }
 }
-/* What is behind the clock. It has to be fixed and solid, or iOS blurs whatever is near the top, and
-   dark in both themes, because the clock is always white. */
-body::before { content: ''; position: fixed; z-index: 50; inset: 0 0 auto; height: var(--top); background: #232326; pointer-events: none; }
 
 .phone { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
 .phone-pages { position: relative; flex: 1; min-height: 0; overflow: hidden; }
