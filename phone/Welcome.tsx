@@ -23,7 +23,7 @@ export function InstallPage({ secret }: { secret: string }) {
       <img src="/icon-180.png" alt="" />
       <h1>Add Knot to your Home Screen</h1>
       <ol>
-        <li><Share /><span>Tap <b>Share</b> in Safari’s toolbar</span></li>
+        <li><Share /><span>Tap <b>Share</b> in Safari. It may be in the menu next to the address.</span></li>
         <li><SquarePlus /><span>Choose <b>Add to Home Screen</b></span></li>
         <li><Check /><span>Open Knot from there. Your tasks will be in it.</span></li>
       </ol>

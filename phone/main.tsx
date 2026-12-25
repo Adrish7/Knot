@@ -5,6 +5,7 @@ import './phone.css'
 import { App } from './App'
 import { keep, recall } from './keep'
 import { secretIn } from './link'
+import { showLastTheme } from './theme'
 import { InstallPage, PairPage } from './Welcome'
 
 // Which of three things to show: how to add Knot to the Home Screen (in a browser), a place to paste
@@ -12,6 +13,8 @@ import { InstallPage, PairPage } from './Welcome'
 
 const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
 const isPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+showLastTheme()
 
 async function open() {
   const root = createRoot(document.getElementById('root')!)

@@ -16,6 +16,7 @@ import { refreshNotifications } from './notifications'
 import { SettingsScreen } from './Settings'
 import { StopwatchTab } from './Stopwatch'
 import { TaskScreen } from './TaskScreen'
+import { followTheme } from './theme'
 import { TodayTab } from './Today'
 import { useKnot, type Opened } from './useKnot'
 
@@ -120,7 +121,7 @@ export function App(opened: Opened) {
     remove: (id) => setData((current) => removeTagFrom(current, id)),
   }), [data.tags, latest, setData])
 
-  useTheme(data.preferences.theme)
+  useEffect(() => followTheme(data.preferences.theme), [data.preferences.theme])
   useKeyboard()
 
   if (!ready) {
@@ -193,34 +194,24 @@ export function App(opened: Opened) {
   )
 }
 
-function useTheme(mode: 'light' | 'dark' | 'system') {
-  useEffect(() => {
-    const media = matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => {
-      const theme = mode === 'system' ? (media.matches ? 'dark' : 'light') : mode
-      document.documentElement.dataset.theme = theme
-      document.documentElement.style.colorScheme = theme
-      for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) meta.content = theme === 'dark' ? '#232326' : '#ffffff'
-    }
-    apply()
-    media.addEventListener('change', apply)
-    return () => media.removeEventListener('change', apply)
-  }, [mode])
-}
-
 // The iPhone's keyboard lies over the page rather than making it shorter, so what sits at the bottom
-// is told how high the keyboard reaches.
+// is told how high the keyboard reaches. iOS also slides the whole page up to show the line being
+// written, title and all; the page is already short enough to show it, so it goes straight back.
 function useKeyboard() {
   useEffect(() => {
     const viewport = window.visualViewport
     if (!viewport) return
     const measure = () => {
-      const height = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      const height = Math.max(0, document.body.offsetHeight - viewport.height)
       document.documentElement.style.setProperty('--keyboard', `${height > 80 ? height : 0}px`)
+      const opened = height > 80 && !document.documentElement.classList.contains('has-keyboard')
       document.documentElement.classList.toggle('has-keyboard', height > 80)
+      if (opened) document.activeElement?.scrollIntoView({ block: 'nearest' })
+      if (window.scrollY || viewport.offsetTop) window.scrollTo(0, 0)
     }
     viewport.addEventListener('resize', measure)
     viewport.addEventListener('scroll', measure)
-    return () => { viewport.removeEventListener('resize', measure); viewport.removeEventListener('scroll', measure) }
+    window.addEventListener('scroll', measure)
+    return () => { viewport.removeEventListener('resize', measure); viewport.removeEventListener('scroll', measure); window.removeEventListener('scroll', measure) }
   }, [])
 }
